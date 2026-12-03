@@ -12,8 +12,21 @@ export default function AccountsReport({ onBack }: { onBack: () => void }) {
 
   const load = async () => {
     try {
-      const rows: any = await sqlite.getAllAsync("SELECT * FROM accounts ORDER BY code ASC");
-      setAccounts(rows || []);
+      const rows: any[] = await sqlite.getAllAsync(`
+        SELECT a.*,
+               COALESCE(SUM(jl.debit), 0) AS debit_total,
+               COALESCE(SUM(jl.credit), 0) AS credit_total
+        FROM accounts a
+        LEFT JOIN journal_lines jl ON jl.account_code = a.code
+        GROUP BY a.id
+        ORDER BY a.code ASC
+      `);
+      setAccounts((rows || []).map((a: any) => {
+        const debit = Number(a.debit_total) || 0;
+        const credit = Number(a.credit_total) || 0;
+        const debitNature = a.account_type === "asset" || a.account_type === "expense";
+        return { ...a, debit_total: debit, credit_total: credit, balance: debitNature ? debit - credit : credit - debit };
+      }));
     } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
   };
 
@@ -46,7 +59,7 @@ export default function AccountsReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      
+
       <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={onBack}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
       </Pressable>

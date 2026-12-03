@@ -11,8 +11,6 @@ type Category = "all" | "raw" | "packaging" | "finished";
 export default function InventoryReport({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const today = new Date().toISOString().slice(0, 10);
-  const [from] = useState(today.slice(0, 4) + "-01-01");
-  const [to] = useState(today);
   const [items, setItems] = useState<any[]>([]);
   const [filter, setFilter] = useState<Category>("all");
   const [baseSymbol, setBaseSymbol] = useState("ر.ي");
@@ -107,12 +105,12 @@ export default function InventoryReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      
+
       <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={onBack}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
       </Pressable>
 
-      <ReportHeader title="تقرير المخزون" subtitle="أرصدة جميع الأصناف وقيمة المخزون" from={from} to={to} currencySymbol={baseSymbol} />
+      <ReportHeader title="تقرير المخزون" subtitle="الرصيد الحالي لجميع الأصناف وقيمة المخزون" from="الحالي" to="الحالي" currencySymbol={baseSymbol} />
 
       <View style={styles.filterRow}>
         {([["all", "الكل"], ["raw", "مواد خام"], ["packaging", "عبوات"], ["finished", "منتجات نهائية"]] as [Category, string][]).map(([key, label]) => (
@@ -146,7 +144,7 @@ export default function InventoryReport({ onBack }: { onBack: () => void }) {
           const c = Number(it.average_cost) || 0;
           const value = q * c;
           const qtyColor = q === 0 ? colors.danger : q < 10 ? colors.orange : colors.success;
-          
+
           return (
             <View key={it.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={styles.rowInfo}>

@@ -11,7 +11,7 @@ export default function ProfitLossReport({ onBack }: { onBack: () => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [from, setFrom] = useState(today.slice(0, 4) + "-01-01");
   const [to, setTo] = useState(today);
-  
+
   const [revenues, setRevenues] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
   const [baseSymbol, setBaseSymbol] = useState("ر.ي");
@@ -21,21 +21,35 @@ export default function ProfitLossReport({ onBack }: { onBack: () => void }) {
       const base: any = await sqlite.getFirstAsync("SELECT symbol FROM currencies WHERE is_base = 1 LIMIT 1");
       if (base) setBaseSymbol(base.symbol || "ر.ي");
 
-      // جلب الإيرادات من دليل الحسابات
-      const rev: any = await sqlite.getAllAsync(
-        "SELECT code, name, balance FROM accounts WHERE account_type = 'revenue' AND balance != 0 ORDER BY code"
+      const fromTs = new Date(from + "T00:00:00").getTime() || 0;
+      const toTs = new Date(to + "T23:59:59").getTime() || Date.now();
+      const rows: any = await sqlite.getAllAsync(
+        `SELECT a.code, a.name, a.account_type,
+                SUM(jl.debit) AS debit, SUM(jl.credit) AS credit
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.entry_id
+         JOIN accounts a ON a.code = jl.account_code
+         WHERE je.created_at BETWEEN ? AND ?
+           AND a.account_type IN ('revenue', 'expense')
+         GROUP BY a.code, a.name, a.account_type
+         ORDER BY a.code`,
+        [fromTs, toTs]
       );
-      // جلب المصروفات من دليل الحسابات
-      const exp: any = await sqlite.getAllAsync(
-        "SELECT code, name, balance FROM accounts WHERE account_type = 'expense' AND balance != 0 ORDER BY code"
-      );
+      const rev = (rows || [])
+        .filter((r: any) => r.account_type === "revenue")
+        .map((r: any) => ({ ...r, balance: (Number(r.credit) || 0) - (Number(r.debit) || 0) }))
+        .filter((r: any) => r.balance !== 0);
+      const exp = (rows || [])
+        .filter((r: any) => r.account_type === "expense")
+        .map((r: any) => ({ ...r, balance: (Number(r.debit) || 0) - (Number(r.credit) || 0) }))
+        .filter((r: any) => r.balance !== 0);
 
       setRevenues(rev || []);
       setExpenses(exp || []);
     } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [from, to]);
 
   const totalRevenue = useMemo(() => revenues.reduce((s, r) => s + Number(r.balance || 0), 0), [revenues]);
   const totalExpense = useMemo(() => expenses.reduce((s, e) => s + Number(e.balance || 0), 0), [expenses]);
@@ -60,7 +74,7 @@ export default function ProfitLossReport({ onBack }: { onBack: () => void }) {
       <div class="head"><div class="brand">فلوكس</div><div style="font-size:12px;color:#8494B0">منتج تسليك المجاري</div></div>
       <h1>تقرير الأرباح والخسائر</h1>
       <div style="color:#526078;font-size:12px">الفترة: ${from} → ${to} | العملة الأساسية: ${baseSymbol}</div>
-      
+
       <h2>الإيرادات</h2>
       <table><thead><tr><th>الرمز</th><th>الحساب</th><th>المبلغ</th></tr></thead><tbody>
         ${revRows || "<tr><td colspan='3' style='text-align:center'>لا توجد إيرادات</td></tr>"}

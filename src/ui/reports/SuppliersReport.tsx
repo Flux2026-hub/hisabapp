@@ -7,188 +7,47 @@ import DateRangePicker from "./components/DateRangePicker";
 import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions";
 import { useTheme } from "../ThemeContext";
 
-type Row = any;
-type BalanceFilter = "all" | "positive" | "negative";
+type AnyRow = any;
+type Move = { id: string; kind: string; ref: string; amount: number; currency: string; created_at: number; debit: number; credit: number; balance: number; desc: string };
+const num = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
+const csv = (v: unknown) => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+const dayStart = (v: string) => new Date(`${v}T00:00:00`).getTime() || 0;
+const dayEnd = (v: string) => new Date(`${v}T23:59:59.999`).getTime() || Date.now();
 
 export default function SuppliersReport({ onBack }: { onBack: () => void }) {
-  const { colors } = useTheme();
-  const today = new Date().toISOString().slice(0, 10);
-  const [from, setFrom] = useState(today.slice(0, 4) + "-01-01");
-  const [to, setTo] = useState(today);
-  const [suppliers, setSuppliers] = useState<Row[]>([]);
-  const [selected, setSelected] = useState<Row | null>(null);
-  const [statement, setStatement] = useState<Row[]>([]);
-  const [baseCurrency, setBaseCurrency] = useState<Row | null>(null);
-  const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>("all");
+  const { colors } = useTheme(); const now = new Date(); const today = now.toISOString().slice(0, 10);
+  const [from, setFrom] = useState(`${now.getFullYear()}-01-01`), [to, setTo] = useState(today);
+  const [suppliers, setSuppliers] = useState<AnyRow[]>([]), [selected, setSelected] = useState<AnyRow | null>(null);
+  const [moves, setMoves] = useState<Move[]>([]), [opening, setOpening] = useState<Record<string, number>>({}); const [balanceFilter, setBalanceFilter] = useState("all");
+  const loadSuppliers = async () => { const rows: AnyRow[] = await sqlite.getAllAsync("SELECT id,code,name,phone,balance FROM suppliers ORDER BY name"); setSuppliers(rows || []); };
+  useEffect(() => { loadSuppliers().catch(e => Alert.alert("تعذر التحميل", String(e))); }, []);
+  const filtered = useMemo(() => suppliers.filter(s => balanceFilter === "positive" ? num(s.balance) > 0 : balanceFilter === "negative" ? num(s.balance) < 0 : true), [suppliers, balanceFilter]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const base: any = await sqlite.getFirstAsync("SELECT id, code, symbol FROM currencies WHERE is_base = 1 LIMIT 1");
-        setBaseCurrency(base);
-        await loadSuppliers();
-      } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
-    })();
-  }, []);
-
-  const baseSymbol = baseCurrency?.symbol || "ر.ي";
-
-  const loadSuppliers = async () => {
-    const rows: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
-    setSuppliers(rows || []);
-  };
-
-  const filteredSuppliers = useMemo(() => {
-    return suppliers.filter((s) => {
-      const bal = Number(s.balance) || 0;
-      if (balanceFilter === "positive") return bal > 0;
-      if (balanceFilter === "negative") return bal < 0;
-      return true;
-    });
-  }, [suppliers, balanceFilter]);
-
-  const loadStatement = async (supplier: Row) => {
+  const loadStatement = async (supplier: AnyRow) => {
     try {
-      const fromTs = new Date(from + "T00:00:00").getTime() || 0;
-      const toTs = new Date(to + "T23:59:59").getTime() || Date.now();
-
-      const invoices: any = await sqlite.getAllAsync(
-        "SELECT 'invoice' as kind, invoice_no as ref, total as amount, created_at, invoice_type FROM invoices WHERE party_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at ASC",
-        [supplier.id, fromTs, toTs]
-      );
-      const vouchers: any = await sqlite.getAllAsync(
-        "SELECT 'voucher' as kind, voucher_no as ref, amount, created_at, voucher_type as invoice_type FROM vouchers WHERE party_type = 'supplier' AND party_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at ASC",
-        [supplier.id, fromTs, toTs]
-      );
-
-      const all = [...(invoices || []), ...(vouchers || [])].sort((a: any, b: any) => a.created_at - b.created_at);
-
-      let running = 0;
-      const withBalance = all.map((m: any) => {
-        const amount = Number(m.amount) || 0;
-        let debit = 0; let credit = 0; let desc = "";
-
-        if (m.kind === "invoice") {
-          credit = amount; desc = m.invoice_type === "purchase" ? "فاتورة مشتريات" : "فاتورة مبيعات";
-        } else if (m.kind === "voucher") {
-          if (m.invoice_type === "payment") { debit = amount; desc = "سند دفع"; }
-          else { credit = amount; desc = "سند قبض"; }
-        }
-
-        running += credit - debit;
-        return { ...m, debit, credit, desc, balance: running };
-      });
-
-      setStatement(withBalance);
-      setSelected(supplier);
-    } catch (e) { Alert.alert("تعذر تحميل كشف الحساب", String(e)); }
+      if (from > to) throw new Error("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
+      const s = dayStart(from), e = dayEnd(to);
+      const [invBefore, vouBefore, retBefore, inv, vou, ret] = await Promise.all([
+        sqlite.getAllAsync(`SELECT COALESCE(currency_code,'YER') currency,COALESCE(SUM(total),0) amount FROM invoices WHERE party_id=? AND invoice_type='purchase' AND created_at<? GROUP BY COALESCE(currency_code,'YER')`, [supplier.id, s]),
+        sqlite.getAllAsync(`SELECT COALESCE(currency_code,'YER') currency,COALESCE(SUM(CASE WHEN voucher_type='payment' THEN amount ELSE -amount END),0) amount FROM vouchers WHERE party_type='supplier' AND party_id=? AND created_at<? GROUP BY COALESCE(currency_code,'YER')`, [supplier.id, s]),
+        sqlite.getAllAsync(`SELECT COALESCE(currency_code,'YER') currency,COALESCE(SUM(total),0) amount FROM purchase_returns WHERE supplier_id=? AND refund_type<>'cash' AND created_at<? GROUP BY COALESCE(currency_code,'YER')`, [supplier.id, s]),
+        sqlite.getAllAsync(`SELECT id,'invoice' kind,invoice_no ref,total amount,COALESCE(currency_code,'YER') currency,created_at FROM invoices WHERE party_id=? AND invoice_type='purchase' AND created_at>=? AND created_at<=?`, [supplier.id, s, e]),
+        sqlite.getAllAsync(`SELECT id,'voucher' kind,voucher_no ref,amount,COALESCE(currency_code,'YER') currency,voucher_type,created_at FROM vouchers WHERE party_type='supplier' AND party_id=? AND created_at>=? AND created_at<=?`, [supplier.id, s, e]),
+        sqlite.getAllAsync(`SELECT id,'purchase_return' kind,return_no ref,total amount,COALESCE(currency_code,'YER') currency,created_at FROM purchase_returns WHERE supplier_id=? AND refund_type<>'cash' AND created_at>=? AND created_at<=?`, [supplier.id, s, e])
+      ]);
+      const openingMap: Record<string, number> = {};
+      const addOpening = (rows: AnyRow[], sign = 1) => (rows || []).forEach(r => { const c = String(r.currency || "YER"); openingMap[c] = num(openingMap[c]) + sign * num(r.amount); });
+      addOpening(invBefore, 1); addOpening(vouBefore, 1); addOpening(retBefore, -1);
+      const all: AnyRow[] = [...(inv || []), ...(vou || []), ...(ret || [])].sort((a: AnyRow, b: AnyRow) => num(a.created_at) - num(b.created_at));
+      const running = { ...openingMap }; const result: Move[] = all.map(m => { const c = String(m.currency || "YER"); if (!(c in running)) running[c] = 0; let debit = 0, credit = 0, desc = ""; if (m.kind === "invoice") { credit = num(m.amount); desc = "فاتورة مشتريات آجلة"; } else if (m.kind === "purchase_return") { debit = num(m.amount); desc = "مرتجع مشتريات آجل"; } else if (m.voucher_type === "payment") { debit = num(m.amount); desc = "سند دفع للمورد"; } else { credit = num(m.amount); desc = "سند قبض من المورد"; } running[c] += credit - debit; return { ...m, id: String(m.id), ref: String(m.ref || ""), amount: num(m.amount), currency: c, debit, credit, balance: running[c], desc }; });
+      setOpening(openingMap); setMoves(result); setSelected(supplier);
+    } catch (e) { Alert.alert("تعذر تحميل كشف المورد", String(e)); }
   };
-
-  const totalDebit = useMemo(() => statement.reduce((s, r) => s + (r.debit || 0), 0), [statement]);
-  const totalCredit = useMemo(() => statement.reduce((s, r) => s + (r.credit || 0), 0), [statement]);
-
-  const goBack = () => {
-    if (selected) { setSelected(null); setStatement([]); }
-    else { onBack(); }
-  };
-
-  const buildPdfHtml = () => {
-    const rowsData = statement.map((m: any) => {
-      const type = m.credit > 0 ? "دائن" : "مدين";
-      const color = m.credit > 0 ? "#059669" : "#DC2626";
-      return "<tr><td>" + new Date(m.created_at).toLocaleDateString("ar-EG") + "</td><td>" + m.desc + "</td><td>" + m.ref + "</td><td style='color:" + color + ";font-weight:700;'>" + type + "</td><td style='font-weight:700;color:" + color + ";'>" + (m.debit || m.credit).toFixed(2) + "</td></tr>";
-    }).join("");
-
-    return "<!DOCTYPE html><html lang='ar' dir='rtl'><head><meta charset='utf-8'/><style>@page{size:A4;margin:12mm;}body{font-family:Arial,Tahoma;direction:rtl;color:#0F172A;font-size:13px;}table{width:100%;border-collapse:collapse;margin-top:16px;}th{background:#0B2545;color:#FFF;padding:10px;text-align:right;}td{padding:9px;border-bottom:1px solid #E2E8F0;text-align:right;}.head{text-align:center;border-bottom:3px solid #F97316;padding-bottom:14px;}</style></head><body><div class='head'><h2>فلوكس</h2><h3>كشف حساب مورد: " + selected?.name + "</h3><p>الفترة: " + from + " إلى " + to + "</p></div><table><thead><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>النوع</th><th>المبلغ</th></tr></thead><tbody>" + rowsData + "</tbody></table></body></html>";
-  };
-
-  return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      
-      <View style={styles.backWrap}>
-        <Text style={[styles.back, { color: colors.blue }]} onPress={goBack}>‹ {selected ? "العودة إلى القائمة" : "العودة إلى التقارير"}</Text>
-      </View>
-
-      <ReportHeader title={selected ? `كشف حساب: ${selected.name}` : "تقرير الموردين"} subtitle={selected ? "الحركات والأرصدة" : "قائمة الموردين وأرصدتهم"} from={from} to={to} currencySymbol={baseSymbol} />
-      <DateRangePicker from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
-
-      {!selected && (
-        <>
-          <Text style={[styles.filterLabel, { color: colors.textMuted }]}>الفلتر</Text>
-          <View style={styles.filterRow}>
-            {[ { key: "all", label: `الكل (${suppliers.length})` }, { key: "positive", label: `لهم رصيد` }, { key: "negative", label: `عليهم رصيد` } ].map((o) => (
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={o.key} onPress={() => setBalanceFilter(o.key as BalanceFilter)} style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }, balanceFilter === o.key && { backgroundColor: colors.blue, borderColor: colors.blue }]}>
-                <Text style={[styles.chipText, { color: colors.text }, balanceFilter === o.key && { color: "#FFF" }]}>{o.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </>
-      )}
-
-      <ReportActions
-        onRefresh={() => (selected ? loadStatement(selected) : loadSuppliers())}
-        onExportPdf={() => exportPdf(buildPdfHtml(), `كشف-مورد-${selected?.name}.pdf`)}
-        onExportCsv={() => {
-          const header = "التاريخ,البيان,المرجع,مدين,دائن,الرصيد\n";
-          const body = statement.map((m: any) => [ new Date(m.created_at).toLocaleDateString("ar-EG"), m.desc, m.ref, Number(m.debit||0).toFixed(2), Number(m.credit||0).toFixed(2), m.balance.toFixed(2) ].join(",")).join("\n");
-          exportCsv(header + body, `كشف-مورد-${selected?.name}.csv`);
-        }}
-      />
-
-      {!selected ? (
-        <>
-          <Text style={[styles.sectionTitle, { color: colors.blue }]}>قائمة الموردين ({filteredSuppliers.length})</Text>
-          {filteredSuppliers.map((s) => {
-            const bal = Number(s.balance || 0);
-            const balColor = bal > 0 ? colors.danger : bal < 0 ? colors.success : colors.textMuted;
-            return (
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={s.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => loadStatement(s)}>
-                <View style={styles.rowRight}>
-                  <Text style={[styles.amount, { color: balColor }]}>{Math.abs(bal).toFixed(2)} {baseSymbol}</Text>
-                </View>
-                <View style={styles.rowInfo}>
-                  <Text style={[styles.rowName, { color: colors.text }]}>{s.name}</Text>
-                  <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{s.code} · {s.phone || "—"}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </>
-      ) : (
-        <>
-          <ReportSummary items={[ { label: "إجمالي المدين", value: totalDebit.toFixed(2), color: colors.danger }, { label: "إجمالي الدائن", value: totalCredit.toFixed(2), color: colors.success }, { label: "الرصيد", value: Number(selected.balance || 0).toFixed(2), color: colors.blue } ]} />
-          <Text style={[styles.sectionTitle, { color: colors.blue }]}>حركات الحساب ({statement.length})</Text>
-          {statement.map((m: any, i: number) => (
-            <View key={i} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.rowRight}>
-                <Text style={[styles.amountSmall, { color: m.credit > 0 ? colors.success : colors.danger }]}>{m.credit > 0 ? "+" : "−"}{(m.debit || m.credit).toFixed(2)}</Text>
-              </View>
-              <View style={styles.rowInfo}>
-                <Text style={[styles.rowName, { color: colors.text }]}>{m.desc}</Text>
-                <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{m.ref} · {new Date(m.created_at).toLocaleDateString("ar-EG")}</Text>
-              </View>
-            </View>
-          ))}
-        </>
-      )}
-    </ScrollView>
-  );
+  const grouped = useMemo(() => { const g: Record<string, Move[]> = {}; Object.keys(opening).forEach(c => g[c] = []); moves.forEach(m => (g[m.currency] ||= []).push(m)); return g; }, [opening, moves]);
+  const totals = useMemo(() => Object.keys(grouped).map(currency => ({ currency, debit: grouped[currency].reduce((a, m) => a + m.debit, 0), credit: grouped[currency].reduce((a, m) => a + m.credit, 0), closing: num(opening[currency]) + grouped[currency].reduce((a, m) => a + m.credit - m.debit, 0) })), [grouped, opening]);
+  const back = () => selected ? (setSelected(null), setMoves([]), setOpening({})) : onBack();
+  const pdf = () => { const body = Object.keys(grouped).map(c => `<h3>العملة: ${c}</h3><p>الرصيد الافتتاحي: ${num(opening[c]).toFixed(2)} ${c}</p><table><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>${grouped[c].map(m => `<tr><td>${new Date(m.created_at).toLocaleDateString("ar-EG")}</td><td>${m.desc}</td><td>${m.ref}</td><td>${m.debit.toFixed(2)}</td><td>${m.credit.toFixed(2)}</td><td>${m.balance.toFixed(2)}</td></tr>`).join("")}</table>`).join(""); return `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>body{font-family:Arial;padding:20px}table{width:100%;border-collapse:collapse;margin-bottom:20px}th{background:#0B2545;color:white;padding:7px}td{border:1px solid #ddd;padding:7px}</style><h2>كشف حساب المورد: ${selected?.name || ""}</h2><p>الفترة: ${from} إلى ${to}</p>${body}</html>`; };
+  const csvFile = () => { if (!selected) return; const rows = ["التاريخ,البيان,المرجع,مدين,دائن,العملة,الرصيد", ...moves.map(m => [new Date(m.created_at).toLocaleDateString("ar-EG"), m.desc, m.ref, m.debit.toFixed(2), m.credit.toFixed(2), m.currency, m.balance.toFixed(2)].map(csv).join(","))]; exportCsv(rows.join("\n"), `كشف-مورد-${selected.name}.csv`); };
+  return <ScrollView contentContainerStyle={styles.container}><Text style={[styles.back, { color: colors.blue }]} onPress={back}>‹ {selected ? "العودة إلى القائمة" : "العودة إلى التقارير"}</Text><ReportHeader title={selected ? `كشف حساب: ${selected.name}` : "تقرير الموردين"} subtitle="الأرصدة والحركات حسب العملة" from={from} to={to} currencySymbol="" /><DateRangePicker from={from} to={to} onFromChange={setFrom} onToChange={setTo} />{!selected && <View style={styles.filters}>{["all", "positive", "negative"].map(k => <Pressable key={k} onPress={() => setBalanceFilter(k)} style={[styles.chip, { backgroundColor: balanceFilter === k ? colors.blue : colors.surface, borderColor: colors.border }]}><Text style={{ color: balanceFilter === k ? "#fff" : colors.text }}>{k === "all" ? "الكل" : k === "positive" ? "لهم رصيد" : "عليهم رصيد"}</Text></Pressable>)}</View>}<ReportActions onRefresh={() => selected ? loadStatement(selected) : loadSuppliers()} onExportPdf={() => exportPdf(pdf(), `كشف-مورد-${selected?.name || "الموردين"}.pdf`)} onExportCsv={csvFile} />{!selected ? <>{<Text style={[styles.section, { color: colors.blue }]}>قائمة الموردين ({filtered.length})</Text>}{filtered.map(s => <Pressable key={s.id} onPress={() => loadStatement(s)} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={{ color: colors.blue, fontWeight: "800" }}>{num(s.balance).toFixed(2)}</Text><View><Text style={[styles.name, { color: colors.text }]}>{s.name}</Text><Text style={{ color: colors.textMuted }}>{s.code} · {s.phone || "—"}</Text></View></Pressable>)}</> : <>{<ReportSummary items={[{ label: "عدد الحركات", value: String(moves.length) }, ...totals.map(t => ({ label: `الرصيد الختامي ${t.currency}`, value: t.closing.toFixed(2) }))]} />}{totals.map(t => <View key={t.currency}><Text style={[styles.section, { color: colors.blue }]}>العملة: {t.currency}</Text><Text style={{ color: colors.textMuted }}>افتتاحي: {num(opening[t.currency]).toFixed(2)} · مدين: {t.debit.toFixed(2)} · دائن: {t.credit.toFixed(2)} · ختامي: {t.closing.toFixed(2)}</Text>{grouped[t.currency].map(m => <View key={m.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={{ color: m.credit > 0 ? colors.success : colors.danger, fontWeight: "800" }}>{m.credit > 0 ? "+" : "−"}{m.amount.toFixed(2)}</Text><View><Text style={[styles.name, { color: colors.text }]}>{m.desc}</Text><Text style={{ color: colors.textMuted }}>{m.ref} · {new Date(m.created_at).toLocaleDateString("ar-EG")}</Text></View></View>)}</View>)}</>}</ScrollView>;
 }
-
-const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  backWrap: { paddingVertical: 8 },
-  back: { alignSelf: "flex-start", fontWeight: "700", textAlign: "left" },
-  filterLabel: { fontSize: 12, textAlign: "left", marginTop: 10, marginBottom: 6, fontWeight: "700" },
-  filterRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 8 },
-  chip: { borderWidth: 1.2, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
-  chipText: { fontSize: 12, fontWeight: "700" },
-  sectionTitle: { fontSize: 15, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  row: { borderWidth: 1.2, borderRadius: 10, padding: 12, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
-  rowInfo: { flex: 1, alignItems: "flex-end" },
-  rowRight: { alignItems: "flex-end" },
-  rowName: { fontWeight: "700", fontSize: 14, textAlign: "right", width: "100%" },
-  rowMeta: { fontSize: 11, marginTop: 2, textAlign: "right" },
-  amount: { fontWeight: "800", fontSize: 15 },
-  amountSmall: { fontWeight: "800", fontSize: 14 },
-});
+const styles = StyleSheet.create({ container: { padding: 10, paddingBottom: 40 }, back: { paddingVertical: 10, fontWeight: "700" }, filters: { flexDirection: "row", gap: 6, flexWrap: "wrap", marginVertical: 8 }, chip: { padding: 9, borderWidth: 1, borderRadius: 9 }, section: { fontSize: 16, fontWeight: "800", marginTop: 14, marginBottom: 8 }, row: { borderWidth: 1, borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }, name: { fontWeight: "700", textAlign: "right" } });

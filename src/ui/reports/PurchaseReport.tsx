@@ -26,13 +26,19 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
       const toTs = new Date(to + "T23:59:59").getTime() || Date.now();
 
       const rows: any = await sqlite.getAllAsync(
-        `SELECT i.id, i.invoice_no, i.party_name, i.total, i.currency_code, i.exchange_rate,
+        `SELECT i.id, 'invoice' AS kind, i.invoice_no, i.party_name, i.total, i.currency_code, i.exchange_rate,
                 i.payment_type, i.created_at,
                 (SELECT is_base FROM currencies WHERE code = i.currency_code) as is_base
          FROM invoices i
          WHERE i.invoice_type = 'purchase' AND i.created_at BETWEEN ? AND ?
-         ORDER BY i.created_at DESC`,
-        [fromTs, toTs]
+         UNION ALL
+         SELECT r.id, 'return' AS kind, r.return_no AS invoice_no, r.supplier_name AS party_name,
+                -r.total AS total, r.currency_code, r.exchange_rate, r.refund_type AS payment_type,
+                r.created_at, (SELECT is_base FROM currencies WHERE code = r.currency_code) AS is_base
+         FROM purchase_returns r
+         WHERE r.created_at BETWEEN ? AND ?
+         ORDER BY created_at DESC`,
+        [fromTs, toTs, fromTs, toTs]
       );
       setInvoices(rows || []);
     } catch (e) {
@@ -42,8 +48,7 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [from, to]);
 
   const stats = useMemo(() => {
     let totalBase = 0;
@@ -75,7 +80,7 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
         (inv) => `<tr>
           <td>${inv.invoice_no}</td>
           <td>${inv.party_name || "—"}</td>
-          <td>${inv.payment_type === "cash" ? "نقدي" : "أجل"}</td>
+          <td>${inv.kind === "return" ? "مرتجع" : inv.payment_type === "cash" ? "نقدي" : "أجل"}</td>
           <td>${Number(inv.total).toFixed(2)} ${inv.currency_code}</td>
           <td>${new Date(inv.created_at).toLocaleDateString("ar-EG")}</td>
         </tr>`
@@ -116,7 +121,7 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
       .map(
         (inv) =>
           `${inv.invoice_no},${inv.party_name || ""},${
-            inv.payment_type === "cash" ? "نقدي" : "أجل"
+            inv.kind === "return" ? "مرتجع" : inv.payment_type === "cash" ? "نقدي" : "أجل"
           },${Number(inv.total).toFixed(2)},${inv.currency_code},${new Date(
             inv.created_at
           ).toLocaleDateString("ar-EG")}`
@@ -127,7 +132,7 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      
+
       <View style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]} onPress={onBack}>
           ‹ العودة إلى التقارير
@@ -193,7 +198,7 @@ export default function PurchaseReport({ onBack }: { onBack: () => void }) {
                 {Number(inv.total).toFixed(2)} {inv.currency_code}
               </Text>
               <Text style={[styles.payTag, { color: colors.textMuted }]}>
-                {inv.payment_type === "cash" ? "نقدي" : "أجل"}
+                {inv.kind === "return" ? "مرتجع" : inv.payment_type === "cash" ? "نقدي" : "أجل"}
               </Text>
             </View>
           </View>

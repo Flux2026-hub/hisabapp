@@ -9,7 +9,7 @@ import { useTheme } from "../ThemeContext";
 export default function CommissionsReport({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
   const today = new Date().toISOString().slice(0, 10);
-  
+
   // حقول الفلترة
   const [from, setFrom] = useState(today.slice(0, 4) + "-01-01");
   const [to, setTo] = useState(today);
@@ -18,7 +18,7 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
 
   const [data, setData] = useState<any[]>([]);
   const [baseSymbol, setBaseSymbol] = useState("ر.ي");
-  
+
   // شاشة التفاصيل
   const [selectedRep, setSelectedRep] = useState<any | null>(null);
   const [repInvoices, setRepInvoices] = useState<any[]>([]);
@@ -34,8 +34,8 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
       const rows: any = await sqlite.getAllAsync(`
         SELECT r.id, r.code, r.name, r.commission_rate,
                COUNT(i.id) as invoice_count,
-               SUM(i.total) as total_sales,
-               SUM(i.commission_amount) as total_commission
+               SUM(COALESCE(i.total, 0) * CASE WHEN i.currency_code = (SELECT code FROM currencies WHERE is_base = 1 LIMIT 1) THEN 1 ELSE COALESCE(i.exchange_rate, 1) END) as total_sales,
+               SUM(COALESCE(i.commission_amount, 0) * CASE WHEN i.currency_code = (SELECT code FROM currencies WHERE is_base = 1 LIMIT 1) THEN 1 ELSE COALESCE(i.exchange_rate, 1) END) as total_commission
         FROM sales_reps r
         LEFT JOIN invoices i ON i.sales_rep_id = r.id AND i.invoice_type = 'sales' AND i.created_at BETWEEN ? AND ?
         GROUP BY r.id
@@ -62,14 +62,14 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
     try {
       const fromTs = new Date(activeFrom + "T00:00:00").getTime() || 0;
       const toTs = new Date(activeTo + "T23:59:59").getTime() || Date.now();
-      
+
       const invs: any = await sqlite.getAllAsync(`
-        SELECT invoice_no, party_name, total, created_at, commission_amount
+        SELECT invoice_no, party_name, total, currency_code, exchange_rate, created_at, commission_amount
         FROM invoices
         WHERE sales_rep_id = ? AND invoice_type = 'sales' AND created_at BETWEEN ? AND ?
         ORDER BY created_at DESC
       `, [rep.id, fromTs, toTs]);
-      
+
       setRepInvoices(invs || []);
       setSelectedRep(rep);
     } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
@@ -86,8 +86,8 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
       <td>${inv.invoice_no}</td>
       <td>${inv.party_name}</td>
       <td>${new Date(inv.created_at).toLocaleDateString("ar-EG")}</td>
-      <td>${Number(inv.total).toFixed(2)}</td>
-      <td>${Number(inv.commission_amount).toFixed(2)}</td>
+      <td>${Number(inv.total).toFixed(2)} ${inv.currency_code || ""}</td>
+      <td>${Number(inv.commission_amount).toFixed(2)} ${inv.currency_code || ""}</td>
     </tr>`).join("");
 
     const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>body{font-family:Arial;padding:24px;}table{width:100%;border-collapse:collapse;margin-top:20px;}th,td{border:1px solid #ccc;padding:8px;text-align:right;}th{background:#1E40AF;color:#fff;}.header{text-align:center;border-bottom:2px solid #F97316;padding-bottom:10px;}</style></head><body>
@@ -96,13 +96,13 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
       <h3>إجمالي المبيعات: ${Number(rep.total_sales).toFixed(2)} ${baseSymbol} | إجمالي العمولة: ${Number(rep.total_commission).toFixed(2)} ${baseSymbol}</h3>
       <table><thead><tr><th>رقم الفاتورة</th><th>العميل</th><th>التاريخ</th><th>المبلغ</th><th>العمولة</th></tr></thead><tbody>${rows}</tbody></table>
     </body></html>`;
-    
+
     exportPdf(html, `عمولات-${rep.name}.pdf`);
   };
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      
+
       <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={() => selectedRep ? setSelectedRep(null) : onBack()}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ {selectedRep ? "العودة للقائمة" : "العودة إلى التقارير"}</Text>
       </Pressable>
@@ -115,10 +115,10 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
           <View style={[styles.filterBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.label, { color: colors.textMuted }]}>من تاريخ (YYYY-MM-DD)</Text>
             <TextInput style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]} value={from} onChangeText={setFrom} textAlign="right" />
-            
+
             <Text style={[styles.label, { color: colors.textMuted }]}>إلى تاريخ (YYYY-MM-DD)</Text>
             <TextInput style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]} value={to} onChangeText={setTo} textAlign="right" />
-            
+
             <View style={{ flexDirection: "row-reverse", gap: 8, marginTop: 12 }}>
               <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.btnPrimary, { backgroundColor: colors.orange }]} onPress={applyFilter}>
                 <Text style={styles.btnPrimaryText}>تطبيق الفلتر</Text>
@@ -201,7 +201,7 @@ export default function CommissionsReport({ onBack }: { onBack: () => void }) {
           <Text style={[styles.sectionTitle, { color: colors.text }]}>الفواتير ({repInvoices.length})</Text>
           {repInvoices.map((inv, i) => (
             <View key={i} style={[styles.invoiceRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.invAmount, { color: colors.text }]}>{Number(inv.total).toFixed(2)}</Text>
+              <Text style={[styles.invAmount, { color: colors.text }]}>{Number(inv.total).toFixed(2)} {inv.currency_code || ""}</Text>
               <View style={{ flex: 1, alignItems: "flex-end" }}>
                 <Text style={[styles.invParty, { color: colors.text }]}>{inv.party_name}</Text>
                 <Text style={[styles.invMeta, { color: colors.textMuted }]}>
