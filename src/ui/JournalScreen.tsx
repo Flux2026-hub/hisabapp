@@ -9,6 +9,7 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 type JLine = {
   key: string; accountCode: string; accountName: string;
+  currencyCode: string; exchangeRate: number;
   debit: number; credit: number; debitBase: number; creditBase: number;
   partyType: string | null; partyId: string | null; partyName: string | null;
   lineDesc: string;
@@ -55,9 +56,9 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
       try {
         const acc: any = await sqlite.getAllAsync("SELECT id, code, name, account_type FROM accounts ORDER BY code");
         setAccounts(acc || []);
-        const cust: any = await sqlite.getAllAsync("SELECT id, name, code FROM customers ORDER BY name");
+        const cust: any = await sqlite.getAllAsync("SELECT id, name, code, account_code FROM customers ORDER BY name");
         setCustomers(cust || []);
-        const supp: any = await sqlite.getAllAsync("SELECT id, name, code FROM suppliers ORDER BY name");
+        const supp: any = await sqlite.getAllAsync("SELECT id, name, code, account_code FROM suppliers ORDER BY name");
         setSuppliers(supp || []);
 
         const cur: any = await sqlite.getAllAsync("SELECT * FROM currencies ORDER BY is_base DESC, code");
@@ -72,7 +73,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   }, []);
 
   const loadHistory = async () => {
-    const rows: any = await sqlite.getAllAsync(`SELECT id, entry_no, description, total_debit, created_at FROM journal_entries ORDER BY created_at DESC LIMIT 5`);
+    const rows: any = await sqlite.getAllAsync(`SELECT id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, created_at FROM journal_entries ORDER BY created_at DESC LIMIT 5`);
     setHistory(rows || []);
   };
 
@@ -111,6 +112,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   }, [currencies, lineCurrencySearch]);
 
   const addLine = () => {
+    if (!currency) return Alert.alert("تنبيه", "اختر عملة القيد أولاً");
     if (pickPartyType === "none" && !pickAccount) return Alert.alert("تنبيه", "اختر الحساب");
     if (pickPartyType !== "none" && !pickParty) return Alert.alert("تنبيه", "اختر " + (pickPartyType === "customer" ? "العميل" : "المورد"));
 
@@ -121,14 +123,22 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
     if (debit > 0 && credit > 0) return Alert.alert("تنبيه", "أدخل قيمة في المدين أو الدائن فقط");
     if (debit === 0 && credit === 0) return Alert.alert("تنبيه", "أدخل مبلغاً في المدين أو الدائن");
 
-    const finalCode = pickPartyType !== "none" && pickParty ? pickParty.code : pickAccount.code;
-    const finalName = pickPartyType !== "none" && pickParty ? pickParty.name : pickAccount.name;
+    const finalCode = pickPartyType !== "none" && pickParty
+      ? (pickParty.account_code || (pickPartyType === "customer" ? "1103" : "2101"))
+      : pickAccount.code;
+    const finalAccount = accounts.find((a) => a.code === finalCode);
+    const finalName = pickPartyType !== "none" && pickParty
+      ? (finalAccount?.name || pickParty.name)
+      : pickAccount.name;
 
     let finalRate = 1;
     if (lineCurrency) { finalRate = Number(lineExchangeRate) || 1; } else if (currency) { finalRate = Number(exchangeRate) || 1; }
 
+    const selectedCurrency = lineCurrency || currency;
     setLines([...lines, {
         key: newId(), accountCode: finalCode, accountName: finalName,
+        currencyCode: selectedCurrency?.code || currency.code,
+        exchangeRate: finalRate,
         debit, credit, debitBase: debit * finalRate, creditBase: credit * finalRate,
         partyType: pickPartyType === "none" ? null : pickPartyType,
         partyId: pickParty?.id || null, partyName: pickParty?.name || null, lineDesc: lineDesc.trim()
@@ -147,7 +157,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
       const baseAmount = (l.debitBase || 0) - (l.creditBase || 0);
       if (l.partyId && l.partyType === 'customer') {
         await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [baseAmount * multiplier, l.partyId]);
-      } 
+      }
       else if (l.partyId && l.partyType === 'supplier') {
         await sqlite.runAsync("UPDATE suppliers SET balance = balance - ? WHERE id = ?", [baseAmount * multiplier, l.partyId]);
       }
@@ -161,13 +171,16 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
     if (!canSave || !currency) return;
     setSaving(true);
     try {
+      let savedEntryNo = "";
+      await sqlite.withTransactionAsync(async () => {
       const now = Date.now();
-      
+
       // إذا كنا نعدل قيداً سابقاً، نقوم بعكس تأثيره وحذفه أولاً
       if (editingEntryId) {
         const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [editingEntryId]);
         const mappedOldLines: JLine[] = oldLines.map((l: any) => ({
           key: newId(), accountCode: l.account_code, accountName: l.account_name,
+          currencyCode: l.currency_code || currency?.code || "YER", exchangeRate: Number(l.exchange_rate) || 1,
           debit: Number(l.foreign_debit) || 0, credit: Number(l.foreign_credit) || 0,
           debitBase: Number(l.debit) || 0, creditBase: Number(l.credit) || 0,
           partyType: l.party_type, partyId: l.party_id, partyName: l.party_name, lineDesc: l.line_desc || ""
@@ -182,6 +195,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
       let nextNum = 1;
       if (last && last.length > 0) nextNum = parseInt(String(last[0].entry_no).replace(/\D/g, ""), 10) + 1;
       const entryNo = `${prefix}-${String(nextNum).padStart(3, "0")}`;
+      savedEntryNo = entryNo;
       const entryId = newId();
       const finalDate = dateStr ? new Date(dateStr).getTime() : now;
       const rate = Number(exchangeRate) || 1;
@@ -193,15 +207,17 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
 
       for (const l of lines) {
         await sqlite.runAsync(
-          `INSERT INTO journal_lines (id, entry_id, account_code, account_name, debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [newId(), entryId, l.accountCode, l.accountName, l.debitBase, l.creditBase, l.debit, l.credit, l.partyType, l.partyId, l.partyName]
+          `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name, line_desc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [newId(), entryId, l.accountCode, l.accountName, l.currencyCode, l.exchangeRate, l.debitBase, l.creditBase, l.debit, l.credit, l.partyType, l.partyId, l.partyName, l.lineDesc]
         );
       }
 
       // تطبيق التأثير الجديد
       await applyBalances(lines, 1);
 
-      Alert.alert("تم الحفظ", `رقم القيد: ${entryNo}`);
+      });
+
+      Alert.alert("تم الحفظ", `رقم القيد: ${savedEntryNo}`);
       setDescription(""); setLines([]); setDateStr(new Date().toISOString().slice(0, 10)); setEditingEntryId(null);
       await loadHistory();
     } catch (e) { Alert.alert("تعذر الحفظ", String(e)); } finally { setSaving(false); }
@@ -212,9 +228,11 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
       { text: "إلغاء", style: "cancel" },
       { text: "حذف", style: "destructive", onPress: async () => {
           try {
+            await sqlite.withTransactionAsync(async () => {
             const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [id]);
             const mappedOldLines: JLine[] = oldLines.map((l: any) => ({
               key: newId(), accountCode: l.account_code, accountName: l.account_name,
+              currencyCode: l.currency_code || currency?.code || "YER", exchangeRate: Number(l.exchange_rate) || 1,
               debit: Number(l.foreign_debit) || 0, credit: Number(l.foreign_credit) || 0,
               debitBase: Number(l.debit) || 0, creditBase: Number(l.credit) || 0,
               partyType: l.party_type, partyId: l.party_id, partyName: l.party_name, lineDesc: l.line_desc || ""
@@ -223,6 +241,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
 
             await sqlite.runAsync("DELETE FROM journal_lines WHERE entry_id = ?", [id]);
             await sqlite.runAsync("DELETE FROM journal_entries WHERE id = ?", [id]);
+            });
             await loadHistory();
             if (editingEntryId === id) {
               setEditingEntryId(null);
@@ -241,6 +260,8 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
         key: newId(),
         accountCode: l.account_code,
         accountName: l.account_name,
+        currencyCode: l.currency_code || h.currency_code || currency?.code || "YER",
+        exchangeRate: Number(l.exchange_rate) || Number(h.exchange_rate) || 1,
         debit: Number(l.foreign_debit) || Number(l.debit) || 0,
         credit: Number(l.foreign_credit) || Number(l.credit) || 0,
         debitBase: Number(l.debit) || 0,
@@ -251,6 +272,9 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
         lineDesc: l.line_desc || ""
       }));
       setDescription(h.description);
+      setDateStr(new Date(h.created_at).toISOString().slice(0, 10));
+      const historyCurrency = currencies.find((c: any) => c.code === h.currency_code);
+      if (historyCurrency) { setCurrency(historyCurrency); setExchangeRate(String(h.exchange_rate || 1)); }
       setLines(newLines);
       setEditingEntryId(h.id); // حفظ معرف القيد قيد التعديل
       Alert.alert("للتعديل", "تم تحميل القيد في النموذج. قم بتعديله واضغط حفظ.");
@@ -328,8 +352,8 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
                     {l.lineDesc ? <Text style={[styles.rowDesc, { color: colors.textMuted }]}>{l.lineDesc}</Text> : null}
                   </View>
                   <View style={{ alignItems: "flex-end" }}>
-                    {l.debit > 0 ? <Text style={[styles.rowDebit, { color: colors.blue }]}>مدين: {l.debit.toFixed(2)} {currency?.code}</Text> : null}
-                    {l.credit > 0 ? <Text style={[styles.rowCredit, { color: colors.danger }]}>دائن: {l.credit.toFixed(2)} {currency?.code}</Text> : null}
+                    {l.debit > 0 ? <Text style={[styles.rowDebit, { color: colors.blue }]}>مدين: {l.debit.toFixed(2)} {l.currencyCode}</Text> : null}
+                    {l.credit > 0 ? <Text style={[styles.rowCredit, { color: colors.danger }]}>دائن: {l.credit.toFixed(2)} {l.currencyCode}</Text> : null}
                     {!currency?.isBase && <Text style={[styles.rowBase, { color: colors.textMuted }]}>أساسي: {(l.debitBase || l.creditBase).toFixed(2)}</Text>}
                   </View>
                 </View>

@@ -75,8 +75,8 @@ const defaultAccountTypes: Record<string, string[]> = {
   customerAccount: ["asset"],
   supplierAccount: ["liability"],
   purchaseAccount: ["expense", "asset"],
-  salesReturnAccount: ["revenue", "expense"],
-  purchaseReturnAccount: ["revenue", "liability"],
+  salesReturnAccount: ["revenue"],
+  purchaseReturnAccount: ["asset", "expense"],
 };
 
 export async function saveDefaultAccounts(input: {

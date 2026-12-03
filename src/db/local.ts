@@ -21,7 +21,7 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS invoice_lines (id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL, item_id TEXT NOT NULL, description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS vouchers (id TEXT PRIMARY KEY NOT NULL, voucher_no TEXT NOT NULL UNIQUE, voucher_type TEXT NOT NULL, cashbox_id TEXT NOT NULL, party_name TEXT, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS journal_entries (id TEXT PRIMARY KEY NOT NULL, entry_no TEXT NOT NULL UNIQUE, description TEXT NOT NULL, total_debit REAL NOT NULL, total_credit REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, source_type TEXT, source_id TEXT, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS journal_lines (id TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL, account_code TEXT NOT NULL, account_name TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS journal_lines (id TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL, account_code TEXT NOT NULL, account_name TEXT NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, foreign_debit REAL DEFAULT 0, foreign_credit REAL DEFAULT 0, party_type TEXT, party_id TEXT, party_name TEXT, line_desc TEXT);
     CREATE TABLE IF NOT EXISTS account_transfers (id TEXT PRIMARY KEY NOT NULL, transfer_no TEXT NOT NULL UNIQUE, from_cashbox_id TEXT, to_cashbox_id TEXT, from_account TEXT NOT NULL, to_account TEXT NOT NULL, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, account_type TEXT NOT NULL, parent_code TEXT, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS currencies (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, symbol TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, is_base INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -60,6 +60,9 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE journal_entries ADD COLUMN exchange_rate REAL DEFAULT 1",
     "ALTER TABLE journal_lines ADD COLUMN foreign_debit REAL DEFAULT 0",
     "ALTER TABLE journal_lines ADD COLUMN foreign_credit REAL DEFAULT 0",
+    "ALTER TABLE journal_lines ADD COLUMN currency_code TEXT",
+    "ALTER TABLE journal_lines ADD COLUMN exchange_rate REAL DEFAULT 1",
+    "ALTER TABLE journal_lines ADD COLUMN line_desc TEXT",
     "ALTER TABLE invoices ADD COLUMN sales_rep_id TEXT",
     "ALTER TABLE invoices ADD COLUMN sales_rep_name TEXT",
     "ALTER TABLE invoices ADD COLUMN commission_rate REAL DEFAULT 0",
