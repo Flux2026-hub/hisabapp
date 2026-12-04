@@ -9,3 +9,5 @@ app.config.d.ts
 
 expo-env.d.ts
 # @end expo-cli
+*.backup-*
+*.bak-*
