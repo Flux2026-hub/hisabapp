@@ -16,20 +16,19 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS stock_movements (id TEXT PRIMARY KEY NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, item_id TEXT NOT NULL, warehouse_id TEXT NOT NULL, movement_type TEXT NOT NULL, quantity_in REAL NOT NULL DEFAULT 0, quantity_out REAL NOT NULL DEFAULT 0, planned_quantity REAL NOT NULL DEFAULT 0, waste_quantity REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS customers (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, address TEXT, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS suppliers (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, address TEXT, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS cashboxes (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, parent_id TEXT, account_code TEXT, cashbox_type TEXT NOT NULL, currency_code TEXT DEFAULT 'YER', balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS cashboxes (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, parent_id TEXT, cashbox_type TEXT NOT NULL, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY NOT NULL, invoice_no TEXT NOT NULL UNIQUE, invoice_type TEXT NOT NULL, party_id TEXT, party_name TEXT, status TEXT NOT NULL DEFAULT 'posted', subtotal REAL NOT NULL, tax REAL NOT NULL DEFAULT 0, total REAL NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS invoice_lines (id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL, item_id TEXT NOT NULL, description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS vouchers (id TEXT PRIMARY KEY NOT NULL, voucher_no TEXT NOT NULL UNIQUE, voucher_type TEXT NOT NULL, cashbox_id TEXT NOT NULL, party_name TEXT, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS journal_entries (id TEXT PRIMARY KEY NOT NULL, entry_no TEXT NOT NULL UNIQUE, description TEXT NOT NULL, total_debit REAL NOT NULL, total_credit REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, source_type TEXT, source_id TEXT, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS journal_lines (id TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL, account_code TEXT NOT NULL, account_name TEXT NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, foreign_debit REAL DEFAULT 0, foreign_credit REAL DEFAULT 0, party_type TEXT, party_id TEXT, party_name TEXT, line_desc TEXT);
-    CREATE TABLE IF NOT EXISTS account_transfers (id TEXT PRIMARY KEY NOT NULL, transfer_no TEXT NOT NULL UNIQUE, from_cashbox_id TEXT, to_cashbox_id TEXT, from_account TEXT NOT NULL, to_account TEXT NOT NULL, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS journal_entries (id TEXT PRIMARY KEY NOT NULL, entry_no TEXT NOT NULL UNIQUE, description TEXT NOT NULL, total_debit REAL NOT NULL, total_credit REAL NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS journal_lines (id TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL, account_code TEXT NOT NULL, account_name TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS account_transfers (id TEXT PRIMARY KEY NOT NULL, transfer_no TEXT NOT NULL UNIQUE, from_account TEXT NOT NULL, to_account TEXT NOT NULL, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, account_type TEXT NOT NULL, parent_code TEXT, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS currencies (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, symbol TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, is_base INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS default_accounts (id TEXT PRIMARY KEY NOT NULL, inventory_account TEXT, sales_revenue_account TEXT, cogs_account TEXT, commission_account TEXT, customer_account TEXT, supplier_account TEXT, purchase_account TEXT, sales_return_account TEXT, purchase_return_account TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sales_reps (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, commission_rate REAL NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS purchase_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, supplier_id TEXT, supplier_name TEXT, total REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS purchase_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, supplier_id TEXT, supplier_name TEXT, total REAL NOT NULL, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS purchase_return_lines (id TEXT PRIMARY KEY NOT NULL, return_id TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS sales_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, customer_id TEXT, customer_name TEXT, total REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sales_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, customer_id TEXT, customer_name TEXT, total REAL NOT NULL, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sales_return_lines (id TEXT PRIMARY KEY NOT NULL, return_id TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS sync_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, operation_type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
@@ -37,14 +36,8 @@ export async function initializeLocalDatabase() {
   for (const migration of [
     "ALTER TABLE customers ADD COLUMN category TEXT",
     "ALTER TABLE customers ADD COLUMN parent_account_code TEXT",
-    "ALTER TABLE customers ADD COLUMN account_code TEXT",
-    "ALTER TABLE customers ADD COLUMN balance_yer REAL DEFAULT 0",
-    "ALTER TABLE customers ADD COLUMN balance_sar REAL DEFAULT 0",
     "ALTER TABLE suppliers ADD COLUMN category TEXT",
     "ALTER TABLE suppliers ADD COLUMN parent_account_code TEXT",
-    "ALTER TABLE suppliers ADD COLUMN account_code TEXT",
-    "ALTER TABLE suppliers ADD COLUMN balance_yer REAL DEFAULT 0",
-    "ALTER TABLE suppliers ADD COLUMN balance_sar REAL DEFAULT 0",
     "ALTER TABLE invoices ADD COLUMN currency_code TEXT",
     "ALTER TABLE invoices ADD COLUMN exchange_rate REAL DEFAULT 1",
     "ALTER TABLE invoices ADD COLUMN payment_type TEXT",
@@ -60,9 +53,6 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE journal_entries ADD COLUMN exchange_rate REAL DEFAULT 1",
     "ALTER TABLE journal_lines ADD COLUMN foreign_debit REAL DEFAULT 0",
     "ALTER TABLE journal_lines ADD COLUMN foreign_credit REAL DEFAULT 0",
-    "ALTER TABLE journal_lines ADD COLUMN currency_code TEXT",
-    "ALTER TABLE journal_lines ADD COLUMN exchange_rate REAL DEFAULT 1",
-    "ALTER TABLE journal_lines ADD COLUMN line_desc TEXT",
     "ALTER TABLE invoices ADD COLUMN sales_rep_id TEXT",
     "ALTER TABLE invoices ADD COLUMN sales_rep_name TEXT",
     "ALTER TABLE invoices ADD COLUMN commission_rate REAL DEFAULT 0",
@@ -74,21 +64,7 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE account_transfers ADD COLUMN to_currency TEXT",
     "ALTER TABLE account_transfers ADD COLUMN exchange_rate REAL DEFAULT 1",
     "ALTER TABLE account_transfers ADD COLUMN original_amount REAL",
-    "ALTER TABLE account_transfers ADD COLUMN from_cashbox_id TEXT",
-    "ALTER TABLE account_transfers ADD COLUMN to_cashbox_id TEXT",
     "ALTER TABLE cashboxes ADD COLUMN currency_code TEXT DEFAULT 'YER'",
-    "ALTER TABLE cashboxes ADD COLUMN account_code TEXT",
-    "ALTER TABLE default_accounts ADD COLUMN customer_account TEXT",
-    "ALTER TABLE default_accounts ADD COLUMN supplier_account TEXT",
-    "ALTER TABLE default_accounts ADD COLUMN purchase_account TEXT",
-    "ALTER TABLE default_accounts ADD COLUMN sales_return_account TEXT",
-    "ALTER TABLE default_accounts ADD COLUMN purchase_return_account TEXT",
-    "ALTER TABLE journal_entries ADD COLUMN source_type TEXT",
-    "ALTER TABLE journal_entries ADD COLUMN source_id TEXT",
-    "ALTER TABLE sales_returns ADD COLUMN currency_code TEXT",
-    "ALTER TABLE sales_returns ADD COLUMN exchange_rate REAL DEFAULT 1",
-    "ALTER TABLE purchase_returns ADD COLUMN currency_code TEXT",
-    "ALTER TABLE purchase_returns ADD COLUMN exchange_rate REAL DEFAULT 1",
   ]) {
     try {
       await sqlite.execAsync(migration);
@@ -120,8 +96,6 @@ export async function initializeLocalDatabase() {
     { id: 'acc-1', code: '1', name: 'الأصول', type: 'asset', parent: null },
     { id: 'acc-11', code: '11', name: 'الأصول المتداولة', type: 'asset', parent: '1' },
     { id: 'acc-1101', code: '1101', name: 'الصندوق الرئيسي (النقدية)', type: 'asset', parent: '11' },
-    { id: 'acc-110101', code: '110101', name: 'نقدية YER', type: 'asset', parent: '1101' },
-    { id: 'acc-110102', code: '110102', name: 'نقدية SAR', type: 'asset', parent: '1101' },
     { id: 'acc-1102', code: '1102', name: 'البنك', type: 'asset', parent: '11' },
     { id: 'acc-1103', code: '1103', name: 'العملاء (مدينون)', type: 'asset', parent: '11' },
     { id: 'acc-1104', code: '1104', name: 'المخزون', type: 'asset', parent: '11' },
@@ -153,7 +127,7 @@ export async function initializeLocalDatabase() {
     { id: 'acc-4102', code: '4102', name: 'إيرادات خدمات', type: 'revenue', parent: '4' },
     { id: 'acc-4103', code: '4103', name: 'خصم مسموح به', type: 'revenue', parent: '4' },
     { id: 'acc-4104', code: '4104', name: 'إيرادات أخرى', type: 'revenue', parent: '4' },
-    { id: 'acc-4201', code: '4201', name: 'أرباح فروق عملات', type: 'revenue', parent: '4' },
+    { id: 'acc-4105', code: '4105', name: 'مردودات المبيعات', type: 'revenue', parent: '4' },
 
     // 5. المصروفات
     { id: 'acc-5', code: '5', name: 'المصروفات', type: 'expense', parent: null },
@@ -167,7 +141,8 @@ export async function initializeLocalDatabase() {
     { id: 'acc-5108', code: '5108', name: 'مصروفات بنكية', type: 'expense', parent: '5' },
     { id: 'acc-5109', code: '5109', name: 'خصم مسموح به', type: 'expense', parent: '5' },
     { id: 'acc-5110', code: '5110', name: 'مصروفات متنوعة', type: 'expense', parent: '5' },
-    { id: 'acc-5201', code: '5201', name: 'خسائر فروق عملات', type: 'expense', parent: '5' },
+    { id: 'acc-5111', code: '5111', name: 'مردودات المشتريات', type: 'expense', parent: '5' },
+    { id: 'acc-5112', code: '5112', name: 'عمولات مبيعات', type: 'expense', parent: '5' },
   ];
 
   for (const acc of coa) {
@@ -180,9 +155,30 @@ export async function initializeLocalDatabase() {
   // 🚀 زرع الصناديق (رئيسي/تحليلي) بعملات مختلفة
   const cashboxCount: any = await sqlite.getAllAsync("SELECT count(id) as count FROM cashboxes");
   if (cashboxCount[0].count === 0) {
-    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, account_code, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-yer-main', '110101', 'الصندوق الرئيسي (YER)', null, '110101', 'main', 'YER', 0, now]);
-    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, account_code, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-sar-main', '110102', 'الصندوق الرئيسي (SAR)', null, '110102', 'main', 'SAR', 0, now]);
-    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, account_code, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-yer-sales', '11010101', 'صندوق المبيعات اليومي (YER)', 'cb-yer-main', '110101', 'sub', 'YER', 0, now]);
+    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-yer-main', '110101', 'الصندوق الرئيسي (YER)', null, 'main', 'YER', 0, now]);
+    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-sar-main', '110102', 'الصندوق الرئيسي (SAR)', null, 'main', 'SAR', 0, now]);
+    await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-yer-sales', '11010101', 'صندوق المبيعات اليومي (YER)', 'cb-yer-main', 'sub', 'YER', 0, now]);
   }
-  await sqlite.runAsync("UPDATE cashboxes SET account_code = CASE WHEN currency_code = 'SAR' THEN '110102' ELSE '110101' END WHERE account_code IS NULL OR account_code = ''");
+
+  // ربط افتراضي آمن: يملأ الحقول الفارغة فقط ولا يستبدل إعدادات المستخدم.
+  await sqlite.runAsync(`
+    INSERT OR IGNORE INTO default_accounts
+      (id, inventory_account, sales_revenue_account, cogs_account, commission_account,
+       customer_account, supplier_account, purchase_account, sales_return_account,
+       purchase_return_account, created_at)
+    VALUES ('default', '1104', '4101', '5101', '5112', '1103', '2101', '1104', '4105', '5111', ?)
+  `, [now]);
+  await sqlite.runAsync(`
+    UPDATE default_accounts SET
+      inventory_account = COALESCE(inventory_account, '1104'),
+      sales_revenue_account = COALESCE(sales_revenue_account, '4101'),
+      cogs_account = COALESCE(cogs_account, '5101'),
+      commission_account = COALESCE(commission_account, '5112'),
+      customer_account = COALESCE(customer_account, '1103'),
+      supplier_account = COALESCE(supplier_account, '2101'),
+      purchase_account = COALESCE(purchase_account, '1104'),
+      sales_return_account = COALESCE(sales_return_account, '4105'),
+      purchase_return_account = COALESCE(purchase_return_account, '5111')
+    WHERE id = 'default'
+  `);
 }

@@ -4,146 +4,111 @@ import BrandBanner from "./components/BrandBanner";
 import { getDefaultAccounts, saveDefaultAccounts, listAccounts } from "../sync/accounting";
 import { useTheme } from "./ThemeContext";
 
-type Row = any;
+type Account = { code: string; name: string; accountType?: string; account_type?: string };
+type FieldKey = "inventoryAccount" | "salesRevenueAccount" | "cogsAccount" | "commissionAccount" | "customerAccount" | "supplierAccount" | "purchaseAccount" | "salesReturnAccount" | "purchaseReturnAccount";
+type Field = { key: FieldKey; title: string; allowed: string[] };
+
+const FIELDS: Field[] = [
+  { key: "inventoryAccount", title: "حساب المخزون", allowed: ["asset"] },
+  { key: "salesRevenueAccount", title: "حساب إيرادات المبيعات", allowed: ["revenue"] },
+  { key: "cogsAccount", title: "حساب تكلفة المبيعات", allowed: ["expense"] },
+  { key: "commissionAccount", title: "حساب عمولات المناديب", allowed: ["expense"] },
+  { key: "customerAccount", title: "حساب العملاء", allowed: ["asset"] },
+  { key: "supplierAccount", title: "حساب الموردين", allowed: ["liability"] },
+  { key: "purchaseAccount", title: "حساب المشتريات", allowed: ["asset", "expense"] },
+  { key: "salesReturnAccount", title: "حساب مردودات المبيعات", allowed: ["revenue", "expense"] },
+  { key: "purchaseReturnAccount", title: "حساب مردودات المشتريات", allowed: ["expense", "revenue"] },
+];
 
 export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
-  const [accounts, setAccounts] = useState<Row[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [values, setValues] = useState<Record<FieldKey, string>>({
+    inventoryAccount: "", salesRevenueAccount: "", cogsAccount: "", commissionAccount: "",
+    customerAccount: "", supplierAccount: "", purchaseAccount: "", salesReturnAccount: "", purchaseReturnAccount: "",
+  });
+  const [labels, setLabels] = useState<Record<FieldKey, string>>({
+    inventoryAccount: "", salesRevenueAccount: "", cogsAccount: "", commissionAccount: "",
+    customerAccount: "", supplierAccount: "", purchaseAccount: "", salesReturnAccount: "", purchaseReturnAccount: "",
+  });
   const [saving, setSaving] = useState(false);
-
-  const [inventoryAccount, setInventoryAccount] = useState("");
-  const [inventoryLabel, setInventoryLabel] = useState("");
-  const [salesRevenueAccount, setSalesRevenueAccount] = useState("");
-  const [salesRevenueLabel, setSalesRevenueLabel] = useState("");
-  const [cogsAccount, setCogsAccount] = useState("");
-  const [cogsLabel, setCogsLabel] = useState("");
-  const [commissionAccount, setCommissionAccount] = useState("");
-  const [commissionLabel, setCommissionLabel] = useState("");
-  const [customerAccount, setCustomerAccount] = useState("");
-  const [customerLabel, setCustomerLabel] = useState("");
-  const [supplierAccount, setSupplierAccount] = useState("");
-  const [supplierLabel, setSupplierLabel] = useState("");
-  const [purchaseAccount, setPurchaseAccount] = useState("");
-  const [purchaseLabel, setPurchaseLabel] = useState("");
-  const [salesReturnAccount, setSalesReturnAccount] = useState("");
-  const [salesReturnLabel, setSalesReturnLabel] = useState("");
-  const [purchaseReturnAccount, setPurchaseReturnAccount] = useState("");
-  const [purchaseReturnLabel, setPurchaseReturnLabel] = useState("");
-
-  const [showPicker, setShowPicker] = useState<string | null>(null);
-  const [searchTexts, setSearchTexts] = useState<Record<string, string>>({});
+  const [showPicker, setShowPicker] = useState<FieldKey | null>(null);
+  const [searchText, setSearchText] = useState("");
 
   const load = async () => {
     try {
-      const accs = await listAccounts();
+      const accs = (await listAccounts()) as Account[];
       setAccounts(accs || []);
       const defaults: any = await getDefaultAccounts();
-      if (defaults) {
-        setInventoryAccount(defaults.inventoryAccount || "");
-        setInventoryLabel(accs.find((a) => a.code === defaults.inventoryAccount)?.name || "");
-        setSalesRevenueAccount(defaults.salesRevenueAccount || "");
-        setSalesRevenueLabel(accs.find((a) => a.code === defaults.salesRevenueAccount)?.name || "");
-        setCogsAccount(defaults.cogsAccount || "");
-        setCogsLabel(accs.find((a) => a.code === defaults.cogsAccount)?.name || "");
-        setCommissionAccount(defaults.commissionAccount || "");
-        setCommissionLabel(accs.find((a) => a.code === defaults.commissionAccount)?.name || "");
-        setCustomerAccount(defaults.customerAccount || "");
-        setCustomerLabel(accs.find((a) => a.code === defaults.customerAccount)?.name || "");
-        setSupplierAccount(defaults.supplierAccount || "");
-        setSupplierLabel(accs.find((a) => a.code === defaults.supplierAccount)?.name || "");
-        setPurchaseAccount(defaults.purchaseAccount || "");
-        setPurchaseLabel(accs.find((a) => a.code === defaults.purchaseAccount)?.name || "");
-        setSalesReturnAccount(defaults.salesReturnAccount || "");
-        setSalesReturnLabel(accs.find((a) => a.code === defaults.salesReturnAccount)?.name || "");
-        setPurchaseReturnAccount(defaults.purchaseReturnAccount || "");
-        setPurchaseReturnLabel(accs.find((a) => a.code === defaults.purchaseReturnAccount)?.name || "");
+      const nextValues = { ...values };
+      const nextLabels = { ...labels };
+      for (const field of FIELDS) {
+        const code = String(defaults?.[field.key] || "");
+        nextValues[field.key] = code;
+        nextLabels[field.key] = accs.find((a) => String(a.code) === code)?.name || "";
       }
-    } catch (e) { Alert.alert("خطأ", "تعذر تحميل الحسابات"); }
+      setValues(nextValues);
+      setLabels(nextLabels);
+    } catch {
+      Alert.alert("خطأ", "تعذر تحميل الحسابات");
+    }
   };
 
   useEffect(() => { void load(); }, []);
 
   const save = async () => {
+    const missing = FIELDS.filter((field) => !values[field.key]).map((field) => field.title);
+    if (missing.length) {
+      Alert.alert("إعدادات ناقصة", `يرجى تحديد الحسابات التالية:\n${missing.join("\n")}`);
+      return;
+    }
     setSaving(true);
     try {
-      await saveDefaultAccounts({
-        inventoryAccount: inventoryAccount || undefined,
-        salesRevenueAccount: salesRevenueAccount || undefined,
-        cogsAccount: cogsAccount || undefined,
-        commissionAccount: commissionAccount || undefined,
-        customerAccount: customerAccount || undefined,
-        supplierAccount: supplierAccount || undefined,
-        purchaseAccount: purchaseAccount || undefined,
-        salesReturnAccount: salesReturnAccount || undefined,
-        purchaseReturnAccount: purchaseReturnAccount || undefined,
-      });
-      Alert.alert("نجاح", "تم حفظ الحسابات الافتراضية بنجاح!");
+      await saveDefaultAccounts(values);
+      Alert.alert("نجاح", "تم حفظ وربط الحسابات الافتراضية بالدليل بنجاح");
     } catch (e) {
-      Alert.alert("خطأ", String(e));
+      Alert.alert("تعذر الحفظ", e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
   };
 
-  const renderPicker = (
-    title: string,
-    currentCode: string,
-    currentLabel: string,
-    onSelect: (code: string, label: string) => void,
-    pickerKey: string
-  ) => {
-    const isShowing = showPicker === pickerKey;
-    const searchText = searchTexts[pickerKey] ?? "";
-
-    const filtered = !searchText.trim()
-      ? accounts
-      : accounts.filter((a) =>
-          `${a.code ?? ""} ${a.name ?? ""}`.toLowerCase().includes(searchText.toLowerCase())
-        );
-
+  const renderPicker = (field: Field) => {
+    const isShowing = showPicker === field.key;
+    const query = searchText.trim().toLowerCase();
+    const filtered = accounts.filter((account) => {
+      const type = account.accountType || account.account_type || "";
+      const textMatch = !query || `${account.code} ${account.name}`.toLowerCase().includes(query);
+      return textMatch && field.allowed.includes(type);
+    });
     return (
-      <View style={{ marginBottom: 15 }}>
-        <Text style={[styles.label, { color: colors.textMuted }]}>{title}</Text>
+      <View key={field.key} style={{ marginBottom: 15 }}>
+        <Text style={[styles.label, { color: colors.textMuted }]}>{field.title}</Text>
         <TextInput
           style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
-          value={isShowing ? searchText : currentLabel}
-          onChangeText={(t) => {
-            setSearchTexts((prev) => ({ ...prev, [pickerKey]: t }));
-            setShowPicker(pickerKey);
-          }}
-          onFocus={() => {
-            setSearchTexts((prev) => ({ ...prev, [pickerKey]: "" }));
-            setShowPicker(pickerKey);
-          }}
-          onBlur={() => setShowPicker(null)}
-          placeholder="ابحث عن الحساب..."
+          value={isShowing ? searchText : labels[field.key]}
+          onChangeText={(text) => { setSearchText(text); setShowPicker(field.key); }}
+          onFocus={() => { setSearchText(""); setShowPicker(field.key); }}
+          onBlur={() => setTimeout(() => setShowPicker(null), 200)}
+          placeholder="ابحث عن حساب تفصيلي..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
         />
         {isShowing && (
-          <ScrollView
-            style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]}
-            nestedScrollEnabled
-            keyboardShouldPersistTaps="always"
-          >
+          <ScrollView style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
             {filtered.length === 0 ? (
-              <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد حسابات مطابقة</Text>
-            ) : (
-              filtered.map((a) => (
-                <Pressable
-                  android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-                  key={a.code}
-                  style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                  onPress={() => {
-                    onSelect(a.code, a.name);
-                    setShowPicker(null);
-                  }}
-                >
-                  <Text style={[styles.suggestName, { color: colors.text }]}>{a.name}</Text>
-                  <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{a.code}</Text>
-                </Pressable>
-              ))
-            )}
+              <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد حسابات مناسبة</Text>
+            ) : filtered.map((account) => (
+              <Pressable key={account.code} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => {
+                setValues((current) => ({ ...current, [field.key]: account.code }));
+                setLabels((current) => ({ ...current, [field.key]: account.name }));
+                setShowPicker(null);
+                setSearchText("");
+              }}>
+                <Text style={[styles.suggestName, { color: colors.text }]}>{account.name}</Text>
+                <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{account.code}</Text>
+              </Pressable>
+            ))}
           </ScrollView>
         )}
       </View>
@@ -152,32 +117,14 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContainer}
-        keyboardShouldPersistTaps="always"
-      >
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
-
+      <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
+        <Pressable style={styles.back} onPress={onBack}><Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text></Pressable>
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>الحسابات الافتراضية</Text>
-        <Text style={[styles.hint, { color: colors.textMuted }]}>
-          ربط الحسابات هنا يسمح للنظام بإنشاء القيود المحاسبية تلقائياً عند إجراء العمليات (مثل البيع والشراء).
-        </Text>
-
-        {renderPicker("حساب المخزون (Inventory)", inventoryAccount, inventoryLabel, (c, l) => { setInventoryAccount(c); setInventoryLabel(l); }, "inventory")}
-        {renderPicker("حساب إيرادات المبيعات (Sales Revenue)", salesRevenueAccount, salesRevenueLabel, (c, l) => { setSalesRevenueAccount(c); setSalesRevenueLabel(l); }, "sales")}
-        {renderPicker("حساب تكلفة المبيعات (COGS)", cogsAccount, cogsLabel, (c, l) => { setCogsAccount(c); setCogsLabel(l); }, "cogs")}
-        {renderPicker("حساب عمولات المناديب (Commission)", commissionAccount, commissionLabel, (c, l) => { setCommissionAccount(c); setCommissionLabel(l); }, "commission")}
-        {renderPicker("حساب العملاء", customerAccount, customerLabel, (c, l) => { setCustomerAccount(c); setCustomerLabel(l); }, "customer")}
-        {renderPicker("حساب الموردين", supplierAccount, supplierLabel, (c, l) => { setSupplierAccount(c); setSupplierLabel(l); }, "supplier")}
-        {renderPicker("حساب المشتريات", purchaseAccount, purchaseLabel, (c, l) => { setPurchaseAccount(c); setPurchaseLabel(l); }, "purchase")}
-        {renderPicker("حساب مردودات المبيعات", salesReturnAccount, salesReturnLabel, (c, l) => { setSalesReturnAccount(c); setSalesReturnLabel(l); }, "salesReturn")}
-        {renderPicker("حساب مردودات المشتريات", purchaseReturnAccount, purchaseReturnLabel, (c, l) => { setPurchaseReturnAccount(c); setPurchaseReturnLabel(l); }, "purchaseReturn")}
-
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.primary, { backgroundColor: colors.orange }]} onPress={save} disabled={saving}>
-          <Text style={styles.primaryText}>{saving ? "جارٍ الحفظ..." : "حفظ الإعدادات"}</Text>
+        <Text style={[styles.hint, { color: colors.textMuted }]}>اربط كل وظيفة محاسبية بحساب موجود في دليل الحسابات. لا يمكن حفظ الإعدادات ناقصة.</Text>
+        {FIELDS.map(renderPicker)}
+        <Pressable style={[styles.primary, { backgroundColor: colors.orange }]} onPress={save} disabled={saving}>
+          <Text style={styles.primaryText}>{saving ? "جارٍ التحقق والحفظ..." : "حفظ الربط"}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -1,4 +1,4 @@
-import { db, sqlite } from "../db/local";
+import { db } from "../db/local";
 import { syncQueue } from "../db/schema";
 import { accountTransfers, accounts, cashboxes, currencies, customers, invoices, invoiceLines, journalEntries, journalLines, suppliers, vouchers } from "../db/accounting-schema";
 import { items } from "../db/schema";
@@ -67,17 +67,28 @@ export async function getDefaultAccounts() {
   };
 }
 
-const defaultAccountTypes: Record<string, string[]> = {
+const DEFAULT_ACCOUNT_RULES: Record<string, string[]> = {
   inventoryAccount: ["asset"],
   salesRevenueAccount: ["revenue"],
   cogsAccount: ["expense"],
   commissionAccount: ["expense"],
   customerAccount: ["asset"],
   supplierAccount: ["liability"],
-  purchaseAccount: ["expense", "asset"],
-  salesReturnAccount: ["revenue"],
-  purchaseReturnAccount: ["asset", "expense"],
+  purchaseAccount: ["asset", "expense"],
+  salesReturnAccount: ["revenue", "expense"],
+  purchaseReturnAccount: ["expense", "revenue"],
 };
+
+async function validateDefaultAccount(code: string | undefined, field: string) {
+  if (!code) return;
+  const rows = await db.select().from(accounts).where(eq(accounts.code, code)).limit(1);
+  const account = rows[0];
+  if (!account) throw new Error(`الحساب المحدد للحقل ${field} غير موجود في دليل الحسابات`);
+  const allowed = DEFAULT_ACCOUNT_RULES[field] || [];
+  if (allowed.length && !allowed.includes(account.accountType)) {
+    throw new Error(`نوع الحساب ${code} غير مناسب للحقل ${field}`);
+  }
+}
 
 export async function saveDefaultAccounts(input: {
   inventoryAccount?: string;
@@ -90,66 +101,15 @@ export async function saveDefaultAccounts(input: {
   salesReturnAccount?: string;
   purchaseReturnAccount?: string;
 }) {
-  const cleaned = Object.fromEntries(
-    Object.entries(input).map(([key, value]) => [
-      key,
-      typeof value === "string" ? value.trim() : value,
-    ])
-  ) as typeof input;
-
-  const selectedCodes = Object.values(cleaned).filter(
-    (value): value is string => Boolean(value)
-  );
-
-  if (new Set(selectedCodes).size !== selectedCodes.length) {
-    throw new Error("لا يمكن استخدام الحساب نفسه لأكثر من وظيفة افتراضية");
+  for (const [field, code] of Object.entries(input)) {
+    await validateDefaultAccount(code, field);
   }
-
-  const selectedAccounts = selectedCodes.length
-    ? await db.select().from(accounts)
-    : [];
-
-  const byCode = new Map(
-    selectedAccounts.map((account) => [account.code, account])
-  );
-
-  for (const [field, code] of Object.entries(cleaned)) {
-    if (!code) continue;
-
-    const account = byCode.get(code);
-    if (!account) {
-      throw new Error(`الحساب ${code} غير موجود في دليل الحسابات`);
-    }
-
-    const allowedTypes = defaultAccountTypes[field];
-    if (allowedTypes && !allowedTypes.includes(account.accountType)) {
-      throw new Error(`نوع الحساب ${account.name} غير مناسب لهذه الوظيفة`);
-    }
-  }
-
   const now = new Date();
   const current = await db.select().from(defaultAccounts).limit(1);
-
-  await sqlite.withTransactionAsync(async () => {
-    if (current.length) {
-      await db
-        .update(defaultAccounts)
-        .set(cleaned)
-        .where(eq(defaultAccounts.id, "default"));
-    } else {
-      await db.insert(defaultAccounts).values({
-        id: "default",
-        ...cleaned,
-        createdAt: now,
-      });
-    }
-
-    await queue(
-      "default_accounts",
-      "default",
-      current.length ? "update" : "create",
-      cleaned,
-      now
-    );
-  });
+  if (current.length) {
+    await db.update(defaultAccounts).set(input).where(eq(defaultAccounts.id, current[0].id));
+  } else {
+    await db.insert(defaultAccounts).values({ id: "default", ...input, createdAt: now });
+  }
+  await queue("default_accounts", "default", current.length ? "update" : "create", input, now);
 }
