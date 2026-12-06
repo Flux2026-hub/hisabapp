@@ -17,11 +17,73 @@ export async function deleteSupplier(entityId: string) { const now=new Date(); a
 export async function createCustomer(input: { code: string; name: string; phone?: string; address?: string; category?: string; accountCode?: string }) { const duplicate=await db.select().from(customers).where(eq(customers.name,input.name)); if(duplicate.length) throw new Error("هذا العميل مسجل مسبقًا"); const entityId=id(), now=new Date(); await db.insert(customers).values({ id:entityId, ...input, createdAt:now }); await queue("customer",entityId,"create",input,now); return entityId; }
 export async function createSupplier(input: { code: string; name: string; phone?: string; address?: string; category?: string; accountCode?: string }) { const duplicate=await db.select().from(suppliers).where(eq(suppliers.name,input.name)); if(duplicate.length) throw new Error("هذا المورد مسجل مسبقًا"); const entityId=id(), now=new Date(); await db.insert(suppliers).values({ id:entityId, ...input, createdAt:now }); await queue("supplier",entityId,"create",input,now); return entityId; }
 
-// ✅ تحديث دوال الصناديق لتستقبل الحقول الجديدة
-export async function createCashbox(input: { code: string; name: string; parentId?: string; cashboxType: string; accountCode?: string; balance?: number; currencyCode?: string }) { const entityId=id(), now=new Date(); await db.insert(cashboxes).values({ id:entityId, ...input, createdAt:now }); await queue("cashbox",entityId,"create",input,now); return entityId; }
+// قواعد الصناديق: الأب يجمّع أبناءه، ولا يجوز خلط العملة داخل الشجرة.
+type CashboxInput = { code: string; name: string; parentId?: string | null; cashboxType: string; accountCode?: string | null; balance?: number; currencyCode?: string };
+async function validateCashboxInput(input: CashboxInput, entityId?: string) {
+  const type = input.cashboxType;
+  const currency = input.currencyCode || "YER";
+  if (!["main", "sub", "analytical"].includes(type)) throw new Error("نوع الصندوق غير صالح");
+  if (type === "main" && input.parentId) throw new Error("الصندوق الرئيسي لا يمكن أن يكون تابعًا لصندوق آخر");
+  if (type !== "main" && !input.parentId) throw new Error("الصندوق الفرعي أو التحليلي يحتاج إلى صندوق أب");
+  if (Number(input.balance || 0) < 0) throw new Error("الرصيد الافتتاحي لا يمكن أن يكون سالبًا");
+  if (input.parentId) {
+    if (entityId && input.parentId === entityId) throw new Error("لا يمكن أن يكون الصندوق أبًا لنفسه");
+    if (entityId) {
+      let cursor: string | null | undefined = input.parentId;
+      for (let i = 0; cursor && i < 100; i++) {
+        if (cursor === entityId) throw new Error("لا يمكن إنشاء دورة في شجرة الصناديق");
+        const ancestor: { parentId: string | null } | undefined = (await db.select({ parentId: cashboxes.parentId }).from(cashboxes).where(eq(cashboxes.id, cursor)).limit(1))[0];
+        cursor = ancestor?.parentId;
+      }
+    }
+    const parent = (await db.select().from(cashboxes).where(eq(cashboxes.id, input.parentId)).limit(1))[0];
+    if (!parent) throw new Error("الصندوق الأب غير موجود");
+    if (type === "sub" && parent.cashboxType !== "main") throw new Error("الصندوق الفرعي يجب أن يتبع صندوقًا رئيسيًا");
+    if (type === "analytical" && !["main", "sub"].includes(parent.cashboxType)) throw new Error("الصندوق التحليلي يجب أن يتبع رئيسيًا أو فرعيًا");
+    if ((parent.currencyCode || "YER") !== currency) throw new Error("عملة الصندوق يجب أن تطابق عملة الصندوق الأب");
+  }
+  if (input.accountCode) {
+    const account = (await db.select().from(accounts).where(eq(accounts.code, input.accountCode)).limit(1))[0];
+    if (!account || account.accountType !== "asset") throw new Error("يجب ربط الصندوق بحساب أصول تفصيلي موجود");
+    const child = await db.select().from(accounts).where(eq(accounts.parentCode, account.code)).limit(1);
+    if (child.length) throw new Error("لا يمكن ربط الصندوق بحساب تجميعي؛ اختر حسابًا تفصيليًا");
+  }
+}
+
+export async function createCashbox(input: CashboxInput) { await validateCashboxInput(input); const entityId=id(), now=new Date(); await db.insert(cashboxes).values({ id:entityId, ...input, currencyCode:input.currencyCode || "YER", balance:Number(input.balance || 0), createdAt:now }); await queue("cashbox",entityId,"create",input,now); return entityId; }
 export async function listCashboxes() { return db.select().from(cashboxes); }
-export async function updateCashbox(entityId: string, input: { code: string; name: string; parentId?: string; cashboxType: string; accountCode?: string; balance?: number; currencyCode?: string }) { const now=new Date(); await db.update(cashboxes).set(input).where(eq(cashboxes.id, entityId)); await queue("cashbox",entityId,"update",input,now); }
-export async function deleteCashbox(entityId: string) { const now=new Date(); await db.delete(cashboxes).where(eq(cashboxes.id, entityId)); await queue("cashbox",entityId,"delete",{},now); }
+export async function updateCashbox(entityId: string, input: CashboxInput) {
+  const current = (await db.select().from(cashboxes).where(eq(cashboxes.id, entityId)).limit(1))[0];
+  if (!current) throw new Error("الصندوق غير موجود");
+  const children = await db.select().from(cashboxes).where(eq(cashboxes.parentId, entityId));
+  if (children.length && input.cashboxType === "analytical") throw new Error("لا يمكن تحويل صندوق له أبناء إلى صندوق تحليلي");
+  if (children.length && input.parentId !== current.parentId) throw new Error("لا يمكن تغيير أب صندوق له أبناء");
+  const [voucher, invoice, transfer, line] = await Promise.all([
+    db.select().from(vouchers).where(eq(vouchers.cashboxId, entityId)).limit(1),
+    db.select().from(invoices).where(eq(invoices.cashboxId, entityId)).limit(1),
+    db.select().from(accountTransfers).where(eq(accountTransfers.fromCashboxId, entityId)).limit(1),
+    db.select().from(journalLines).where(eq(journalLines.accountCode, current.accountCode || "__none__")).limit(1),
+  ]);
+  const used = voucher.length || invoice.length || transfer.length || line.length;
+  if (used && (input.currencyCode || "YER") !== (current.currencyCode || "YER")) throw new Error("لا يمكن تغيير عملة صندوق له حركات");
+  if (used && (input.accountCode || null) !== (current.accountCode || null)) throw new Error("لا يمكن تغيير الحساب المرتبط بصندوق له حركات");
+  await validateCashboxInput({ ...input, balance: used ? current.balance : input.balance }, entityId);
+  const now=new Date();
+  await db.update(cashboxes).set({ ...input, currencyCode:input.currencyCode || "YER", balance:used ? current.balance : Number(input.balance || 0) }).where(eq(cashboxes.id, entityId));
+  await queue("cashbox",entityId,"update",input,now);
+}
+export async function deleteCashbox(entityId: string) {
+  const children = await db.select().from(cashboxes).where(eq(cashboxes.parentId, entityId));
+  if (children.length) throw new Error("لا يمكن حذف صندوق له أبناء");
+  const [voucher, invoice, transfer, line] = await Promise.all([
+    db.select().from(vouchers).where(eq(vouchers.cashboxId, entityId)).limit(1),
+    db.select().from(invoices).where(eq(invoices.cashboxId, entityId)).limit(1),
+    db.select().from(accountTransfers).where(eq(accountTransfers.fromCashboxId, entityId)).limit(1),
+    db.select().from(journalLines).where(eq(journalLines.accountCode, `cashbox:${entityId}`)).limit(1),
+  ]);
+  if (voucher.length || invoice.length || transfer.length || line.length) throw new Error("لا يمكن حذف صندوق له حركات أو قيود مرتبطة به");
+  const now=new Date(); await db.delete(cashboxes).where(eq(cashboxes.id, entityId)); await queue("cashbox",entityId,"delete",{},now);
+}
 
 export async function listAccounts() { return db.select().from(accounts); }
 export async function createAccount(input: { code: string; name: string; accountType: string; parentCode?: string }) { const entityId=id(), now=new Date(); await db.insert(accounts).values({ id:entityId, ...input, createdAt:now }); await queue("account",entityId,"create",input,now); return entityId; }

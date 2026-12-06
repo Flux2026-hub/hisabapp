@@ -42,7 +42,7 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
     try {
       const data = await listCashboxes();
       setRows(data || []);
-      const accs: any = await sqlite.getAllAsync("SELECT code, name FROM accounts WHERE account_type = 'asset' OR account_type = 'cash' ORDER BY code");
+      const accs: any = await sqlite.getAllAsync("SELECT a.code, a.name FROM accounts a WHERE a.account_type = 'asset' AND NOT EXISTS (SELECT 1 FROM accounts child WHERE child.parent_code = a.code) ORDER BY a.code");
       setAccounts(accs || []);
       const sar: any = await sqlite.getFirstAsync("SELECT exchange_rate FROM currencies WHERE code = 'SAR'");
       if (sar?.exchange_rate) setSarRate(Number(sar.exchange_rate) || 140);
@@ -51,16 +51,20 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
 
   useEffect(() => { void load(); }, []);
 
-  // ✅ دالة حساب الرصيد المجمع للصناديق الرئيسية والفرعية
-  const getAggregatedBalance = (boxId: string, allRows: Row[]): number => {
+  // التجميع يبقى حسب العملة؛ لا يجوز جمع YER وSAR في رقم واحد.
+  const getAggregatedBalances = (boxId: string, allRows: Row[], seen = new Set<string>()): Record<string, number> => {
+    if (seen.has(boxId)) throw new Error("تم اكتشاف دورة في شجرة الصناديق");
+    const nextSeen = new Set(seen); nextSeen.add(boxId);
     const box = allRows.find(r => r.id === boxId);
-    if (!box) return 0;
-    // إذا كان الصندوق تحليلياً، نأخذ رصيده المباشر
-    if (box.cashboxType === 'analytical') return Number(box.balance || 0);
-    // إذا كان رئيسياً أو فرعياً، نجمع أرصدة الأبناء
+    if (!box) return {};
+    const currency = String(box.currencyCode || "YER");
+    if (box.cashboxType === 'analytical') return { [currency]: Number(box.balance || 0) };
     const children = allRows.filter(r => r.parentId === boxId);
-    if (children.length === 0) return Number(box.balance || 0); // في حال لا يوجد أبناء، نأخذ الرصيد المخزن
-    return children.reduce((sum, child) => sum + getAggregatedBalance(child.id, allRows), 0);
+    if (children.length === 0) return { [currency]: Number(box.balance || 0) };
+    return children.reduce((totals, child) => {
+      Object.entries(getAggregatedBalances(child.id, allRows, nextSeen)).forEach(([code, value]) => { totals[code] = (totals[code] || 0) + Number(value || 0); });
+      return totals;
+    }, {} as Record<string, number>);
   };
 
   const typeOf = (r: Row): CashboxType => TYPE_MAP[String(r.cashboxType ?? "")] ?? "main";
@@ -90,8 +94,8 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
       if (activeTab === "sub") return typeOf(r) === "main";
       if (activeTab === "analytical") return typeOf(r) !== "analytical";
       return false;
-    });
-  }, [rows, editingId, activeTab]);
+    }).filter((r) => String(r.currencyCode || "YER") === currencyCode);
+  }, [rows, editingId, activeTab, currencyCode]);
 
   const nextCode = useMemo(() => {
     const prefix = activeTab === "main" ? "CB" : activeTab === "sub" ? "SB" : "AB";
@@ -111,8 +115,14 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
       if (!trimmedCode) return Alert.alert("تنبيه", "الرمز مطلوب");
       if (!trimmedName) return Alert.alert("تنبيه", "الاسم مطلوب");
       if (activeTab !== "main" && !parentId) return Alert.alert("تنبيه", "اختر الصندوق الأب");
+      if (activeTab === "main" && parentId) return Alert.alert("تنبيه", "الصندوق الرئيسي لا يحتاج إلى أب");
       if (rows.some((r) => String(r.code ?? "").trim() === trimmedCode && r.id !== editingId)) return Alert.alert("تنبيه", "الرمز مستخدم مسبقاً");
       if (rows.some((r) => String(r.name ?? "").trim().toLowerCase() === trimmedName.toLowerCase() && r.id !== editingId)) return Alert.alert("تنبيه", "يوجد صندوق بهذا الاسم مسبقاً");
+      const parent = parentId ? rows.find(r => r.id === parentId) : null;
+      if (parent && String(parent.currencyCode || "YER") !== currencyCode) return Alert.alert("تنبيه", "عملة الصندوق يجب أن تطابق عملة الصندوق الأب");
+      if (activeTab !== "analytical" && Number(initialBalance || 0) !== 0) return Alert.alert("تنبيه", "الرصيد الافتتاحي يُسجل للصندوق التحليلي فقط؛ استخدم الحركات للصناديق المجمعة");
+      if (Number(initialBalance || 0) < 0) return Alert.alert("تنبيه", "الرصيد الافتتاحي لا يمكن أن يكون سالبًا");
+      if (accountCode && !accounts.some(a => a.code === accountCode)) return Alert.alert("تنبيه", "اختر حساب أصول تفصيليًا من القائمة");
 
       const input: any = { code: trimmedCode, name: trimmedName, parentId: activeTab === "main" ? undefined : parentId, accountCode: accountCode || null, cashboxType: activeTab, balance: Number(initialBalance) || 0, currencyCode };
 
@@ -248,8 +258,10 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         </View>
 
-        <Text style={[styles.label, { color: colors.textMuted }]}>الرصيد الافتتاحي (اختياري)</Text>
-        <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={initialBalance} onChangeText={setInitialBalance} placeholder="0" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" />
+        {activeTab === "analytical" ? <>
+          <Text style={[styles.label, { color: colors.textMuted }]}>الرصيد الافتتاحي (اختياري)</Text>
+          <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={initialBalance} onChangeText={setInitialBalance} placeholder="0" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" />
+        </> : <Text style={[styles.hint, { color: colors.textMuted }]}>الرصيد الافتتاحي للصناديق الرئيسية والفرعية يُحسب من الصناديق التابعة فقط.</Text>}
 
         <View style={styles.buttons}>
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.primary, { backgroundColor: colors.orange }]} onPress={save}><Text style={styles.primaryText}>{editingId ? "حفظ التعديل" : "إضافة وحفظ"}</Text></Pressable>
@@ -262,9 +274,7 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
             <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد صناديق في هذا التصنيف — ابدأ بالإضافة أدناه</Text>
           ) : (
             filteredRows.map((r) => {
-              const isSAR = r.currencyCode === "SAR";
-              const bal = getAggregatedBalance(r.id, rows); // ✅ استخدام الرصيد المجمع
-              const equivalent = isSAR ? bal * sarRate : bal / sarRate;
+              const balances = getAggregatedBalances(r.id, rows);
               return (
                 <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.rowActions}>
@@ -275,8 +285,12 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
                     <Text style={[styles.rowName, { color: colors.text }]}>{r.name}</Text>
                     <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{r.code} {r.parentId ? `• تابع لـ: ${getParentName(r.parentId)}` : ""}</Text>
                     {r.accountCode ? <Text style={{ fontSize: 10, color: colors.blue, textAlign: "right", marginTop: 2 }}>الحساب المرتبط: {accounts.find(a => a.code === r.accountCode)?.name || r.accountCode}</Text> : null}
-                    <Text style={[styles.rowBalance, { color: balanceColor(bal) }]}>الرصيد: {bal.toFixed(2)} {isSAR ? "SAR" : "YER"}</Text>
-                    <Text style={[styles.rowEquivalent, { color: colors.textMuted }]}>≈ {equivalent.toFixed(2)} {isSAR ? "YER" : "SAR"}</Text>
+                    {Object.entries(balances).map(([currency, value]) => {
+                      const numeric = Number(value || 0);
+                      const equivalent = currency === "SAR" ? numeric * sarRate : numeric / sarRate;
+                      const target = currency === "SAR" ? "YER" : "SAR";
+                      return <View key={currency}><Text style={[styles.rowBalance, { color: balanceColor(numeric) }]}>الرصيد المجمع: {numeric.toFixed(2)} {currency}</Text><Text style={[styles.rowEquivalent, { color: colors.textMuted }]}>قيمة تقريبية: {equivalent.toFixed(2)} {target} بسعر {sarRate}</Text></View>;
+                    })}
                   </View>
                 </View>
               );
