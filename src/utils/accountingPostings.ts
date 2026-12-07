@@ -5,6 +5,13 @@ type PostingLine = {
   accountName: string;
   debit: number;
   credit: number;
+  currencyCode?: string;
+  exchangeRate?: number;
+  foreignDebit?: number;
+  foreignCredit?: number;
+  partyType?: string;
+  partyId?: string | null;
+  partyName?: string | null;
 };
 
 type Source = {
@@ -45,9 +52,13 @@ export async function replaceJournalPosting(source: Source, lines: PostingLine[]
   for (const line of lines) {
     await sqlite.runAsync(
       `INSERT INTO journal_lines
-        (id, entry_id, account_code, account_name, debit, credit)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [id(), entryId, line.accountCode, line.accountName, Number(line.debit || 0), Number(line.credit || 0)]
+        (id, entry_id, account_code, account_name, currency_code, exchange_rate,
+         debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id(), entryId, line.accountCode, line.accountName, line.currencyCode || null,
+        Number(line.exchangeRate || 1), Number(line.debit || 0), Number(line.credit || 0),
+        Number(line.foreignDebit || 0), Number(line.foreignCredit || 0), line.partyType || null,
+        line.partyId || null, line.partyName || null]
     );
   }
 
@@ -128,17 +139,39 @@ export async function postPurchaseInvoice(sourceId: string, supplierId: string |
   );
 }
 
-export async function postVoucher(sourceId: string, voucherType: "receipt" | "payment", partyType: "customer" | "supplier" | "account" | "none", partyId: string | null, cashboxId: string, amountBase: number, createdAt: number) {
-  if (partyType === "none" || amountBase <= 0) return null;
+export async function postVoucher(
+  sourceId: string,
+  voucherType: "receipt" | "payment",
+  partyType: "customer" | "supplier" | "account" | "none",
+  partyId: string | null,
+  cashboxId: string,
+  amountBase: number,
+  createdAt: number,
+  multiCurrency?: {
+    cashAmount: number;
+    cashCurrency: string;
+    cashRate: number;
+    partyAmount: number;
+    partyCurrency: string;
+    partyRate: number;
+    partyName?: string | null;
+  },
+) {
+  if (partyType === "none") throw new Error("يجب اختيار حساب مقابل للسند");
+  if (!Number.isFinite(amountBase) || amountBase <= 0) throw new Error("قيمة السند يجب أن تكون أكبر من صفر");
   const cashAccount: any = await sqlite.getFirstAsync("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId]);
   let partyAccount: any = null;
-  if (partyType === "account") partyAccount = await getAccount(partyId);
+  if (partyType === "account") partyAccount = await sqlite.getFirstAsync<any>("SELECT code, name FROM accounts WHERE id = ? OR code = ? LIMIT 1", [partyId, partyId]);
   else partyAccount = await resolvePartyAccount(partyType, partyId, partyType === "customer" ? undefined : undefined);
   requirePostingAccount(cashAccount, "الصندوق غير مرتبط بحساب محاسبي");
   requirePostingAccount(partyAccount, "الحساب المقابل للسند غير موجود");
-  const lines = voucherType === "receipt"
-    ? [{ accountCode: cashAccount.code, accountName: cashAccount.name, debit: amountBase, credit: 0 }, { accountCode: partyAccount.code, accountName: partyAccount.name, debit: 0, credit: amountBase }]
-    : [{ accountCode: partyAccount.code, accountName: partyAccount.name, debit: amountBase, credit: 0 }, { accountCode: cashAccount.code, accountName: cashAccount.name, debit: 0, credit: amountBase }];
+  const cashBase = multiCurrency ? multiCurrency.cashAmount * multiCurrency.cashRate : amountBase;
+  const partyBase = multiCurrency ? multiCurrency.partyAmount * multiCurrency.partyRate : amountBase;
+  if (!Number.isFinite(cashBase) || !Number.isFinite(partyBase) || cashBase <= 0 || partyBase <= 0) throw new Error("قيم العملات غير صالحة");
+  if (Math.abs(cashBase - partyBase) > 0.001) throw new Error("قيد السند غير متوازن بعد تحويل العملات");
+  const cashLine = { accountCode: cashAccount.code, accountName: cashAccount.name, debit: voucherType === "receipt" ? cashBase : 0, credit: voucherType === "payment" ? cashBase : 0, currencyCode: multiCurrency?.cashCurrency, exchangeRate: multiCurrency?.cashRate, foreignDebit: voucherType === "receipt" ? multiCurrency?.cashAmount : 0, foreignCredit: voucherType === "payment" ? multiCurrency?.cashAmount : 0 };
+  const partyLine = { accountCode: partyAccount.code, accountName: partyAccount.name, debit: voucherType === "payment" ? partyBase : 0, credit: voucherType === "receipt" ? partyBase : 0, currencyCode: multiCurrency?.partyCurrency, exchangeRate: multiCurrency?.partyRate, foreignDebit: voucherType === "payment" ? multiCurrency?.partyAmount : 0, foreignCredit: voucherType === "receipt" ? multiCurrency?.partyAmount : 0, partyType, partyId, partyName: multiCurrency?.partyName || null };
+  const lines = [cashLine, partyLine];
   return replaceJournalPosting({ sourceType: "voucher", sourceId, description: voucherType === "receipt" ? "قيد سند قبض" : "قيد سند دفع", createdAt }, lines);
 }
 
