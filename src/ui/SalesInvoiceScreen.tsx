@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import BrandBanner from "./components/BrandBanner";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
-import { buildInvoiceHtml, printHtml, shareHtmlAsPdf, type InvoicePrintData } from "../utils/printDocument";
+import { buildInvoiceHtml, printHtml, shareHtmlAsPdf, type InvoicePrintData, type InvoiceTemplate } from "../utils/printDocument";
 import SalesReturnScreen from "./SalesReturnScreen";
 import { useTheme } from "./ThemeContext";
 import SalesItemPicker from "./components/SalesItemPicker";
@@ -115,6 +115,19 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
     return { type: "sales", invoiceNo, createdAt: dateStr ? new Date(dateStr).getTime() : Date.now(), partyLabel: "العميل", partyName: customer.name, partyPhone: customer.phone || undefined, currencyCode: currency.code, currencySymbol: currency.symbol || currency.code, exchangeRate: Number(currency.exchangeRate) || 1, isBase: !!currency.isBase, paymentType, cashboxName: cashbox?.name, lines: lines.map((l) => ({ itemName: l.itemName, itemSku: l.itemSku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice })), subtotal, discountType, discountValue: Number(discountValue) || 0, discountAmount, total, notes: notes.trim() || undefined };
   };
 
+  const chooseInvoiceTemplate = (data: InvoicePrintData, mode: "print" | "share", fileName: string) => {
+    const run = async (template: InvoiceTemplate) => {
+      const html = await buildInvoiceHtml({ ...data, template });
+      if (mode === "print") await printHtml(html);
+      else await shareHtmlAsPdf(html, fileName);
+    };
+    Alert.alert("اختيار قالب الفاتورة", "اختر التصميم الذي تريد استخدامه", [
+      { text: "القالب السابق", onPress: () => run("classic") },
+      { text: "القالب الحديث", onPress: () => run("modern") },
+      { text: "إلغاء", style: "cancel" },
+    ]);
+  };
+
   const printInvoiceById = async (invoiceId: string) => {
     try {
       const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
@@ -123,7 +136,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       let cashboxName; if (inv.cashbox_id) { const cb: any = await sqlite.getFirstAsync("SELECT name FROM cashboxes WHERE id = ?", [inv.cashbox_id]); cashboxName = cb?.name; }
 
       const data: InvoicePrintData = { type: "sales", invoiceNo: inv.invoice_no, createdAt: inv.created_at, partyLabel: "العميل", partyName: inv.party_name || "", currencyCode: inv.currency_code || "YER", currencySymbol: cur?.symbol || inv.currency_code || "YER", exchangeRate: Number(inv.exchange_rate) || 1, isBase: !!(cur?.is_base ?? cur?.isBase), paymentType: (inv.payment_type as "cash" | "credit") || "cash", cashboxName, lines: (invLines || []).map((l: any) => ({ itemName: l.item_name || l.description || "—", itemSku: l.item_sku || "", unit: l.item_unit || "", quantity: Number(l.quantity) || 0, unitPrice: Number(l.unit_price) || 0 })), subtotal: Number(inv.subtotal) || Number(inv.total) || 0, discountType: inv.discount_type || null, discountValue: Number(inv.discount_value) || 0, discountAmount: Number(inv.discount_amount) || 0, total: Number(inv.total) || 0 };
-      await printHtml(await buildInvoiceHtml(data));
+      chooseInvoiceTemplate(data, "print", `فاتورة-${data.invoiceNo}.pdf`);
       setSelectedInvoice(null);
     } catch (e) { Alert.alert("تعذر الطباعة", String(e)); }
   };
@@ -279,7 +292,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       });
 
       const currentData = buildCurrentInvoiceData(currentInvoiceNo || "—");
-      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [{ text: "طباعة", onPress: async () => { if (currentData) printHtml(await buildInvoiceHtml(currentData)); } }, { text: "مشاركة PDF", onPress: async () => { if (currentData) shareHtmlAsPdf(await buildInvoiceHtml(currentData), `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "لاحقاً", style: "cancel" }]);
+      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [{ text: "طباعة", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "print", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "مشاركة PDF", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "share", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "لاحقاً", style: "cancel" }]);
 
       setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); setSalesRep(null); setDiscountValue(""); setDiscountType("percent"); setEditingId(null); setEditingNo(null); setDateStr(new Date().toISOString().slice(0, 10)); if (paymentType === "cash") setCashbox(null);
       sendAutoAlerts(total, currency.symbol || currency.code, lines).catch(console.error);
