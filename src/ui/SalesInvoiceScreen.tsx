@@ -102,6 +102,10 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
   const subtotal = useMemo(() => lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0), [lines]);
   const discountAmount = useMemo(() => { const val = Number(discountValue) || 0; if (val <= 0) return 0; if (discountType === "percent") return subtotal * (val / 100); return Math.min(val, subtotal); }, [discountType, discountValue, subtotal]);
   const total = Math.max(0, subtotal - discountAmount);
+  const baseTotal = useMemo(() => {
+    const rate = Number(currency?.exchangeRate) || 1;
+    return currency?.isBase ? total : total * rate;
+  }, [currency, total]);
   const commissionAmount = useMemo(() => { if (!salesRep) return 0; return total * ((Number(salesRep.commission_rate) || 0) / 100); }, [salesRep, total]);
 
   const canSave = !!customer && !!currency && lines.length > 0 && (paymentType === "credit" || !!cashbox) && !saving;
@@ -377,6 +381,19 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
 
         {discountAmount > 0 && (<View style={[styles.summaryBox, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEF2F2" }]}><View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الإجمالي الفرعي</Text><Text style={[styles.summaryValue, { color: colors.text }]}>{subtotal.toFixed(2)} {symbol}</Text></View><View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الخصم</Text><Text style={[styles.summaryValue, { color: colors.danger }]}>- {discountAmount.toFixed(2)} {symbol}</Text></View></View>)}
 
+        <View style={[styles.invoiceMetaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>العميل</Text>
+            <Text style={[styles.summaryValue, { color: colors.text }]} numberOfLines={1}>{customer?.name || "—"}</Text>
+          </View>
+          {customer?.phone ? <View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الهاتف</Text><Text style={[styles.summaryValue, { color: colors.text }]}>{customer.phone}</Text></View> : null}
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>سعر الصرف</Text>
+            <Text style={[styles.summaryValue, { color: colors.text }]}>{Number(currency?.exchangeRate || 1).toFixed(4)}</Text>
+          </View>
+          {!currency?.isBase ? <View style={[styles.summaryRow, styles.baseTotalRow]}><Text style={[styles.summaryLabel, { color: colors.blue }]}>الإجمالي بالعملة الأساسية</Text><Text style={[styles.summaryValue, { color: colors.blue }]}>{baseTotal.toFixed(2)}</Text></View> : null}
+        </View>
+
         <View style={[styles.totalBox, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={[styles.totalLabel, { color: colors.blue }]}>الإجمالي النهائي</Text><Text style={[styles.totalValue, { color: colors.blue }]}>{total.toFixed(2)} {symbol}</Text></View>
 
         <Text style={[styles.label, { color: colors.textMuted }]}>ملاحظات (اختياري)</Text>
@@ -479,6 +496,8 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: "row-reverse", justifyContent: "space-between", paddingVertical: 4 },
   summaryLabel: { fontWeight: "600", fontSize: 13 },
   summaryValue: { fontWeight: "700", fontSize: 13 },
+  invoiceMetaCard: { marginTop: 12, padding: 12, borderRadius: 10, borderWidth: 1 },
+  baseTotalRow: { marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#D6E3F8" },
   totalBox: { marginTop: 16, padding: 14, borderRadius: 10, flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center" },
   totalLabel: { fontWeight: "700", fontSize: 14 },
   totalValue: { fontWeight: "800", fontSize: 18 },
