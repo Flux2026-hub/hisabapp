@@ -288,7 +288,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       if (paymentType === "credit") await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [baseAmount, customer.id]);
       else if (cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [baseAmount, cashbox.id]);
 
-      await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost * (isBase ? 1 : rate));
+      await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost);
       });
 
       const currentData = buildCurrentInvoiceData(currentInvoiceNo || "—");
