@@ -223,7 +223,6 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
           <span>الإجمالي النهائي</span>
           <span>${data.total.toFixed(2)} ${symbol}</span>
         </div>
-        ${!data.isBase ? `<div class="total-row"><span>الإجمالي بالعملة الأساسية</span><span>${baseTotal.toFixed(2)}</span></div>` : ""}
       </div>
     </div>
 
@@ -236,17 +235,18 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
 
 async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   const s = await getSettings();
+  const logo = s.showLogo ? await getLogoBase64() : null;
+  const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
   const docTitle = data.type === "sales" ? "فاتورة مبيعات" : "فاتورة مشتريات";
   const dateStr = new Date(data.createdAt).toLocaleString("ar-EG");
   const symbol = data.currencySymbol || data.currencyCode;
   const paymentLabel = data.paymentType === "cash" ? "نقدي" : "أجل";
-  const baseTotal = data.isBase ? data.total : data.total * (Number(data.exchangeRate) || 1);
-  const headerBlock = await buildHeaderBlock(docTitle, data.invoiceNo, dateStr);
   const rows = data.lines.map((l, index) => `
     <tr>
       <td style="color:#64748B;">${index + 1}</td>
       <td><strong>${l.itemName}</strong><br/><small>${l.itemSku || "بدون رمز"}</small></td>
       <td>${l.quantity} ${l.unit}</td>
+      <td>${l.unitPrice.toFixed(2)} ${symbol}</td>
       <td>${(l.quantity * l.unitPrice).toFixed(2)} ${symbol}</td>
     </tr>`).join("");
 
@@ -257,12 +257,14 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
       @page { size: A4; margin: 10mm; }
       * { box-sizing: border-box; }
       body { font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif; direction: rtl; color:#172033; margin:0; font-size:16px; line-height:1.55; }
-      .modern-head { background:#172554; color:#fff; border-radius:18px; padding:24px; margin-bottom:18px; }
-      .modern-head .brand { font-size:28px; font-weight:900; }
-      .modern-head .sub { color:#BFDBFE; margin-top:4px; }
+      .modern-head { background:#EFF6FF; color:#0F172A; border:1px solid #BFDBFE; border-top:6px solid #2563EB; border-radius:18px; padding:24px; margin-bottom:18px; }
+      .modern-head .logo { height:72px; max-width:180px; object-fit:contain; margin-bottom:8px; }
+      .modern-head .brand { font-size:28px; font-weight:900; color:#1E3A8A; }
+      .modern-head .sub { color:#475569; margin-top:4px; }
+      .modern-head .contact { color:#1D4ED8; font-size:13px; margin-top:8px; }
       .modern-title { margin-top:22px; display:flex; justify-content:space-between; align-items:end; }
-      .modern-title h1 { margin:0; font-size:25px; color:#fff; }
-      .modern-title div { color:#DBEAFE; font-size:14px; }
+      .modern-title h1 { margin:0; font-size:25px; color:#0F172A; }
+      .modern-title div { color:#475569; font-size:14px; }
       .modern-cards { display:flex; gap:10px; margin-bottom:18px; }
       .modern-card { flex:1; border:1px solid #DBEAFE; border-radius:12px; padding:12px; background:#F8FAFC; }
       .modern-label { color:#64748B; font-size:12px; font-weight:700; }
@@ -280,19 +282,20 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   </head>
   <body>
     <div class="modern-head">
+      ${logo ? `<img class="logo" src="${logo}" />` : ""}
       <div class="brand">${s.companyNameAr || "فلوكس"}</div>
       <div class="sub">${s.companyNameEn || ""}</div>
+      ${phones ? `<div class="contact">☎ ${phones}</div>` : ""}
       <div class="modern-title"><h1>${docTitle}</h1><div>رقم ${data.invoiceNo}<br/>${dateStr}</div></div>
     </div>
     <div class="modern-cards">
       <div class="modern-card"><div class="modern-label">${data.partyLabel}</div><div class="modern-value">${data.partyName}</div>${data.partyPhone ? `<div class="modern-label">${data.partyPhone}</div>` : ""}</div>
       <div class="modern-card"><div class="modern-label">طريقة الدفع</div><div class="modern-value">${paymentLabel}</div><div class="modern-label">العملة: ${data.currencyCode}${!data.isBase ? ` · سعر الصرف ${Number(data.exchangeRate || 1).toFixed(4)}` : ""}</div></div>
     </div>
-    <table><thead><tr><th>#</th><th>الصنف والرمز</th><th>الكمية</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>#</th><th>الصنف والرمز</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="modern-total">
-      ${(data.discountAmount ?? 0) > 0 ? `<div class="modern-total-row"><span>الإجمالي الفرعي</span><span>${(data.subtotal ?? data.total).toFixed(2)} ${symbol}</span></div><div class="modern-total-row"><span>الخصم</span><span>- ${(data.discountAmount || 0).toFixed(2)} ${symbol}</span></div>` : ""}
+      ${(data.discountAmount ?? 0) > 0 ? `<div class="modern-total-row"><span>الإجمالي الفرعي</span><span>${(data.subtotal ?? data.total).toFixed(2)} ${symbol}</span></div><div class="modern-total-row" style="color:#DC2626;"><span>الخصم ${data.discountType === "percent" ? `(${data.discountValue ?? 0}%)` : ""}</span><span>- ${(data.discountAmount || 0).toFixed(2)} ${symbol}</span></div>` : ""}
       <div class="modern-total-row grand"><span>الإجمالي</span><span>${data.total.toFixed(2)} ${symbol}</span></div>
-      ${!data.isBase ? `<div class="modern-total-row"><span>بالعملة الأساسية</span><span>${baseTotal.toFixed(2)}</span></div>` : ""}
     </div>
     ${data.notes ? `<div class="modern-note"><strong>ملاحظات:</strong> ${data.notes}</div>` : ""}
     <div class="modern-footer">${s.invoiceFooterText || s.companyNameAr}</div>
