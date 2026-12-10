@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import BrandBanner from "./components/BrandBanner";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
-import { buildInvoiceHtml, printHtml, shareHtmlAsPdf, type InvoicePrintData } from "../utils/printDocument";
+import { buildInvoiceHtml, printHtml, shareHtmlAsPdf, type InvoicePrintData, type InvoiceTemplate } from "../utils/printDocument";
 import SalesReturnScreen from "./SalesReturnScreen";
 import { useTheme } from "./ThemeContext";
 import SalesItemPicker from "./components/SalesItemPicker";
@@ -102,6 +102,10 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
   const subtotal = useMemo(() => lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0), [lines]);
   const discountAmount = useMemo(() => { const val = Number(discountValue) || 0; if (val <= 0) return 0; if (discountType === "percent") return subtotal * (val / 100); return Math.min(val, subtotal); }, [discountType, discountValue, subtotal]);
   const total = Math.max(0, subtotal - discountAmount);
+  const baseTotal = useMemo(() => {
+    const rate = Number(currency?.exchangeRate) || 1;
+    return currency?.isBase ? total : total * rate;
+  }, [currency, total]);
   const commissionAmount = useMemo(() => { if (!salesRep) return 0; return total * ((Number(salesRep.commission_rate) || 0) / 100); }, [salesRep, total]);
 
   const canSave = !!customer && !!currency && lines.length > 0 && (paymentType === "credit" || !!cashbox) && !saving;
@@ -109,6 +113,19 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
   const buildCurrentInvoiceData = (invoiceNo: string): InvoicePrintData | null => {
     if (!customer || !currency) return null;
     return { type: "sales", invoiceNo, createdAt: dateStr ? new Date(dateStr).getTime() : Date.now(), partyLabel: "العميل", partyName: customer.name, partyPhone: customer.phone || undefined, currencyCode: currency.code, currencySymbol: currency.symbol || currency.code, exchangeRate: Number(currency.exchangeRate) || 1, isBase: !!currency.isBase, paymentType, cashboxName: cashbox?.name, lines: lines.map((l) => ({ itemName: l.itemName, itemSku: l.itemSku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice })), subtotal, discountType, discountValue: Number(discountValue) || 0, discountAmount, total, notes: notes.trim() || undefined };
+  };
+
+  const chooseInvoiceTemplate = (data: InvoicePrintData, mode: "print" | "share", fileName: string) => {
+    const run = async (template: InvoiceTemplate) => {
+      const html = await buildInvoiceHtml({ ...data, template });
+      if (mode === "print") await printHtml(html);
+      else await shareHtmlAsPdf(html, fileName);
+    };
+    Alert.alert("اختيار قالب الفاتورة", "اختر التصميم الذي تريد استخدامه", [
+      { text: "القالب السابق", onPress: () => run("classic") },
+      { text: "القالب الحديث", onPress: () => run("modern") },
+      { text: "إلغاء", style: "cancel" },
+    ]);
   };
 
   const printInvoiceById = async (invoiceId: string) => {
@@ -119,7 +136,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       let cashboxName; if (inv.cashbox_id) { const cb: any = await sqlite.getFirstAsync("SELECT name FROM cashboxes WHERE id = ?", [inv.cashbox_id]); cashboxName = cb?.name; }
 
       const data: InvoicePrintData = { type: "sales", invoiceNo: inv.invoice_no, createdAt: inv.created_at, partyLabel: "العميل", partyName: inv.party_name || "", currencyCode: inv.currency_code || "YER", currencySymbol: cur?.symbol || inv.currency_code || "YER", exchangeRate: Number(inv.exchange_rate) || 1, isBase: !!(cur?.is_base ?? cur?.isBase), paymentType: (inv.payment_type as "cash" | "credit") || "cash", cashboxName, lines: (invLines || []).map((l: any) => ({ itemName: l.item_name || l.description || "—", itemSku: l.item_sku || "", unit: l.item_unit || "", quantity: Number(l.quantity) || 0, unitPrice: Number(l.unit_price) || 0 })), subtotal: Number(inv.subtotal) || Number(inv.total) || 0, discountType: inv.discount_type || null, discountValue: Number(inv.discount_value) || 0, discountAmount: Number(inv.discount_amount) || 0, total: Number(inv.total) || 0 };
-      await printHtml(await buildInvoiceHtml(data));
+      chooseInvoiceTemplate(data, "print", `فاتورة-${data.invoiceNo}.pdf`);
       setSelectedInvoice(null);
     } catch (e) { Alert.alert("تعذر الطباعة", String(e)); }
   };
@@ -271,11 +288,11 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       if (paymentType === "credit") await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [baseAmount, customer.id]);
       else if (cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [baseAmount, cashbox.id]);
 
-      await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost * (isBase ? 1 : rate));
+      await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost);
       });
 
       const currentData = buildCurrentInvoiceData(currentInvoiceNo || "—");
-      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [{ text: "طباعة", onPress: async () => { if (currentData) printHtml(await buildInvoiceHtml(currentData)); } }, { text: "مشاركة PDF", onPress: async () => { if (currentData) shareHtmlAsPdf(await buildInvoiceHtml(currentData), `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "لاحقاً", style: "cancel" }]);
+      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [{ text: "طباعة", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "print", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "مشاركة PDF", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "share", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "لاحقاً", style: "cancel" }]);
 
       setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); setSalesRep(null); setDiscountValue(""); setDiscountType("percent"); setEditingId(null); setEditingNo(null); setDateStr(new Date().toISOString().slice(0, 10)); if (paymentType === "cash") setCashbox(null);
       sendAutoAlerts(total, currency.symbol || currency.code, lines).catch(console.error);
@@ -376,6 +393,19 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
         <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={discountValue} onChangeText={setDiscountValue} keyboardType="decimal-pad" textAlign="right" placeholder="0" />
 
         {discountAmount > 0 && (<View style={[styles.summaryBox, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEF2F2" }]}><View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الإجمالي الفرعي</Text><Text style={[styles.summaryValue, { color: colors.text }]}>{subtotal.toFixed(2)} {symbol}</Text></View><View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الخصم</Text><Text style={[styles.summaryValue, { color: colors.danger }]}>- {discountAmount.toFixed(2)} {symbol}</Text></View></View>)}
+
+        <View style={[styles.invoiceMetaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>العميل</Text>
+            <Text style={[styles.summaryValue, { color: colors.text }]} numberOfLines={1}>{customer?.name || "—"}</Text>
+          </View>
+          {customer?.phone ? <View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: colors.textMuted }]}>الهاتف</Text><Text style={[styles.summaryValue, { color: colors.text }]}>{customer.phone}</Text></View> : null}
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>سعر الصرف</Text>
+            <Text style={[styles.summaryValue, { color: colors.text }]}>{Number(currency?.exchangeRate || 1).toFixed(4)}</Text>
+          </View>
+          {!currency?.isBase ? <View style={[styles.summaryRow, styles.baseTotalRow]}><Text style={[styles.summaryLabel, { color: colors.blue }]}>الإجمالي بالعملة الأساسية</Text><Text style={[styles.summaryValue, { color: colors.blue }]}>{baseTotal.toFixed(2)}</Text></View> : null}
+        </View>
 
         <View style={[styles.totalBox, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={[styles.totalLabel, { color: colors.blue }]}>الإجمالي النهائي</Text><Text style={[styles.totalValue, { color: colors.blue }]}>{total.toFixed(2)} {symbol}</Text></View>
 
@@ -479,6 +509,8 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: "row-reverse", justifyContent: "space-between", paddingVertical: 4 },
   summaryLabel: { fontWeight: "600", fontSize: 13 },
   summaryValue: { fontWeight: "700", fontSize: 13 },
+  invoiceMetaCard: { marginTop: 12, padding: 12, borderRadius: 10, borderWidth: 1 },
+  baseTotalRow: { marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#D6E3F8" },
   totalBox: { marginTop: 16, padding: 14, borderRadius: 10, flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center" },
   totalLabel: { fontWeight: "700", fontSize: 14 },
   totalValue: { fontWeight: "800", fontSize: 18 },

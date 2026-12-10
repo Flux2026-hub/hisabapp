@@ -41,9 +41,12 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [partyAmountStr, setPartyAmountStr] = useState("");
+  const [partyCurrency, setPartyCurrency] = useState<Row | null>(null);
+  const [partyExchangeRateStr, setPartyExchangeRateStr] = useState("");
 
   const [showCashbox, setShowCashbox] = useState(false);
   const [showCurrency, setShowCurrency] = useState(false);
+  const [showPartyCurrency, setShowPartyCurrency] = useState(false);
   const [showParty, setShowParty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<Row[]>([]);
@@ -58,8 +61,10 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
       try {
         // إنشاء العمود الجديد في قاعدة البيانات إذا لم يكن موجوداً
         try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_amount REAL;"); } catch (e) {}
+        try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_currency_code TEXT;"); } catch (e) {}
+        try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_exchange_rate REAL DEFAULT 1;"); } catch (e) {}
 
-        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, COALESCE(currency_code,'YER') AS currency_code FROM cashboxes ORDER BY name");
+        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, currency_code FROM cashboxes ORDER BY name");
         const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
         const cust: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM customers ORDER BY name");
         const sup: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
@@ -86,7 +91,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
 
   const loadHistory = async () => {
     try {
-      let query = "SELECT id, voucher_no, voucher_type, party_id, party_name, amount, currency_code, created_at, party_type, cashbox_id, description, exchange_rate, party_amount FROM vouchers WHERE 1=1";
+      let query = "SELECT id, voucher_no, voucher_type, party_id, party_name, amount, currency_code, created_at, party_type, cashbox_id, description, exchange_rate, party_amount, party_currency_code, party_exchange_rate FROM vouchers WHERE 1=1";
       const params: any[] = [];
       if (filterVType !== "all") { query += " AND voucher_type = ?"; params.push(filterVType); }
       if (filterParty !== "all") { query += " AND party_type = ?"; params.push(filterParty); }
@@ -107,7 +112,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
     return partyOptions.filter(p => String(p.name).toLowerCase().includes(q) || String(p.code).toLowerCase().includes(q));
   }, [partyOptions, partySearch]);
 
-  const availableCashboxes = cashboxes.filter((c: any) => (c.cashbox_type === "analytical" || c.id === cashbox?.id) && (!currency || String(c.currency_code || "YER") === String(currency.code)));
+  const availableCashboxes = cashboxes.filter((c: any) => c.cashbox_type === "analytical" || c.id === cashbox?.id);
 
   const filteredCashboxes = useMemo(() => {
     if (!cashboxSearch.trim()) return availableCashboxes;
@@ -115,9 +120,9 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
     return availableCashboxes.filter(c => String(c.name).toLowerCase().includes(q) || String(c.code).toLowerCase().includes(q));
   }, [availableCashboxes, cashboxSearch]);
 
-  const canSave = !!cashbox && !!currency && String(cashbox.currency_code || "YER") === String(currency.code) && Number(amount) > 0 && (partyType === "none" || !!partyRecord) && !saving;
+  const canSave = !!cashbox && !!currency && Number(amount) > 0 && partyType !== "none" && !!partyRecord && !!partyCurrency && Number(partyAmountStr) > 0 && !saving;
 
-  const changePartyType = (t: PartyType) => { setPartyType(t); setPartyRecord(null); setPartySearch(""); setShowParty(false); };
+  const changePartyType = (t: PartyType) => { setPartyType(t); setPartyRecord(null); setPartySearch(""); setPartyCurrency(null); setPartyAmountStr(""); setPartyExchangeRateStr(""); setShowParty(false); };
 
   const save = () => {
     if (!canSave || !cashbox || !currency) return;
@@ -128,106 +133,90 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   };
 
   const doSave = async () => {
-    if (!cashbox || !currency) return;
+    if (!cashbox || !currency || partyType === "none" || !partyRecord || !partyCurrency) return;
     setSaving(true);
     try {
-      await sqlite.withTransactionAsync(async () => {
       const now = dateStr ? new Date(dateStr).getTime() : Date.now();
       const amt = Number(amount);
-      const rate = Number(currency.exchangeRate) || 1;
-      const isBase = !!currency.isBase;
-
-      // مبلغ الصندوق (بالعملة الأساسية)
-      const baseAmount = isBase ? amt : amt * rate;
-
-      // المبلغ الذي سيخصم/يضاف من حساب الطرف (إذا تُرك فارغاً، سيأخذ مبلغ الصندوق)
-      const finalPartyAmount = partyAmountStr.trim() !== "" ? Number(partyAmountStr) : amt;
-
-      if (editingId) {
-        const oldV: any = await sqlite.getFirstAsync("SELECT * FROM vouchers WHERE id = ?", [editingId]);
-        if (oldV) {
-          const oldRate = Number(oldV.exchange_rate) || 1;
-          const oldBaseAmount = Number(oldV.amount) * oldRate;
-          const oldPartyAmount = oldV.party_amount !== undefined && oldV.party_amount !== null ? Number(oldV.party_amount) : oldBaseAmount;
-
-          // عكس تأثير الصندوق القديم
-          const oldCashboxDelta = oldV.voucher_type === "receipt" ? -oldBaseAmount : oldBaseAmount;
-          await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [oldCashboxDelta, oldV.cashbox_id]);
-
-          // عكس تأثير الطرف القديم
-          if (oldV.party_id && oldV.party_type !== "none") {
-            let oldPDelta = 0;
-            if (oldV.party_type === "customer") oldPDelta = oldV.voucher_type === "receipt" ? oldPartyAmount : -oldPartyAmount;
-            else if (oldV.party_type === "supplier") oldPDelta = oldV.voucher_type === "payment" ? oldPartyAmount : -oldPartyAmount;
-            else if (oldV.party_type === "account") oldPDelta = oldV.voucher_type === "receipt" ? -oldPartyAmount : oldPartyAmount;
-
-            if (oldV.party_type === "customer") await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [oldPDelta, oldV.party_id]);
-            else if (oldV.party_type === "supplier") await sqlite.runAsync("UPDATE suppliers SET balance = balance + ? WHERE id = ?", [oldPDelta, oldV.party_id]);
-            else if (oldV.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [oldPDelta, oldV.party_id]);
-          }
-        }
-
-        // تحديث السند
-        await sqlite.runAsync("UPDATE vouchers SET voucher_type=?, cashbox_id=?, party_name=?, amount=?, description=?, created_at=?, party_type=?, party_id=?, currency_code=?, exchange_rate=?, party_amount=? WHERE id=?", [vType, cashbox.id, partyRecord?.name || "", amt, description.trim(), now, partyType, partyRecord?.id || null, currency.code, rate, finalPartyAmount, editingId]);
-
-        // تطبيق تأثير الصندوق الجديد
-        const newCashboxDelta = vType === "receipt" ? baseAmount : -baseAmount;
-        await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [newCashboxDelta, cashbox.id]);
-
-        // تطبيق تأثير الطرف الجديد
-        if (partyRecord && partyType !== "none") {
-           let newPDelta = 0;
-           if (partyType === "customer") newPDelta = vType === "receipt" ? -finalPartyAmount : finalPartyAmount;
-           else if (partyType === "supplier") newPDelta = vType === "payment" ? -finalPartyAmount : finalPartyAmount;
-           else if (partyType === "account") newPDelta = vType === "receipt" ? finalPartyAmount : -finalPartyAmount;
-
-           if (partyType === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(currency.code)} = ${getBalanceField(currency.code)} + ? WHERE id = ?`, [newPDelta, partyRecord.id]);
-           else if (partyType === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(currency.code)} = ${getBalanceField(currency.code)} + ? WHERE id = ?`, [newPDelta, partyRecord.id]);
-           else if (partyType === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [newPDelta, partyRecord.id]);
-        }
-        await postVoucher(editingId, vType, partyType, partyRecord?.id || null, cashbox.id, baseAmount, now);
-        Alert.alert("تم التعديل", "تم تحديث السند وتعديل الأرصدة بنجاح");
-        cancelEdit();
-      } else {
-        const prefix = vType === "receipt" ? "RCP" : "PAY";
-        const voucherNo = `${prefix}-${Date.now().toString().slice(-6)}`;
-        const voucherId = newId();
-
-        // إضافة السند
-        await sqlite.runAsync(`INSERT INTO vouchers (id, voucher_no, voucher_type, cashbox_id, party_name, amount, description, created_at, party_type, party_id, currency_code, exchange_rate, party_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [voucherId, voucherNo, vType, cashbox.id, partyRecord?.name || "", amt, description.trim(), now, partyType, partyRecord?.id || null, currency.code, rate, finalPartyAmount]);
-
-        // تأثير الصندوق
-        const delta = vType === "receipt" ? baseAmount : -baseAmount;
-        await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [delta, cashbox.id]);
-
-        // تأثير الطرف
-        if (partyRecord && partyType !== "none") {
-          let partyDelta = 0;
-          if (partyType === "customer") { partyDelta = vType === "receipt" ? -finalPartyAmount : finalPartyAmount; await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(currency.code)} = ${getBalanceField(currency.code)} + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
-          } else if (partyType === "supplier") { partyDelta = vType === "payment" ? -finalPartyAmount : finalPartyAmount; await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(currency.code)} = ${getBalanceField(currency.code)} + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
-          } else if (partyType === "account") { partyDelta = vType === "receipt" ? finalPartyAmount : -finalPartyAmount; await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [partyDelta, partyRecord.id]);
-          }
-        }
-        await postVoucher(voucherId, vType, partyType, partyRecord?.id || null, cashbox.id, baseAmount, now);
-
-        Alert.alert("تم الحفظ بنجاح", "رقم السند: " + voucherNo + "\n\nهل تريد طباعة السند؟",
-          [{ text: "لاحقاً", style: "cancel" }, { text: "طباعة", onPress: async () => {
-                const html = await buildVoucherHtml({ voucherNo, voucherType: vType, createdAt: now, partyName: partyRecord?.name || "—", cashboxName: cashbox.name, amount: amt, currencySymbol: currency.symbol || currency.code, description: description.trim() || undefined });
-                printHtml(html);
-            }},]
-        );
+      const cashRate = currency.isBase ? 1 : (Number(currency.exchangeRate) || 1);
+      const partyAmount = Number(partyAmountStr);
+      const partyRate = partyCurrency.isBase ? 1 : (Number(partyExchangeRateStr) || Number(partyCurrency.exchangeRate) || 1);
+      const cashBase = amt * cashRate;
+      const partyBase = partyAmount * partyRate;
+      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(partyAmount) || partyAmount <= 0) {
+        throw new Error("يجب أن تكون مبالغ الصندوق والطرف أكبر من صفر");
       }
+      if (Math.abs(cashBase - partyBase) > 0.01) {
+        throw new Error(`القيمتان غير متساويتين بعد التحويل: الصندوق ${cashBase.toFixed(2)} YER مقابل الطرف ${partyBase.toFixed(2)} YER`);
+      }
+      if (cashbox.currency_code && String(cashbox.currency_code) !== String(currency.code)) {
+        throw new Error(`عملة الصندوق ${cashbox.currency_code} لا تطابق عملة المبلغ ${currency.code}`);
+      }
+
+      let voucherId = editingId;
+      let voucherNo = "";
+      let wasEditing = false;
+      await sqlite.withTransactionAsync(async () => {
+        if (editingId) {
+          wasEditing = true;
+          const oldV: any = await sqlite.getFirstAsync("SELECT * FROM vouchers WHERE id = ?", [editingId]);
+          if (!oldV) throw new Error("السند المراد تعديله غير موجود");
+          voucherId = editingId;
+          voucherNo = oldV.voucher_no;
+
+          const oldCashAmount = Number(oldV.amount) || 0;
+          const oldPartyAmount = oldV.party_amount == null ? oldCashAmount : Number(oldV.party_amount) || 0;
+          const oldCashDelta = oldV.voucher_type === "receipt" ? -oldCashAmount : oldCashAmount;
+          await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [oldCashDelta, oldV.cashbox_id]);
+
+          if (oldV.party_id && oldV.party_type && oldV.party_type !== "none") {
+            let oldPartyDelta = 0;
+            if (oldV.party_type === "customer") oldPartyDelta = oldV.voucher_type === "receipt" ? oldPartyAmount : -oldPartyAmount;
+            else if (oldV.party_type === "supplier") oldPartyDelta = oldV.voucher_type === "payment" ? oldPartyAmount : -oldPartyAmount;
+            else if (oldV.party_type === "account") oldPartyDelta = oldV.voucher_type === "receipt" ? -oldPartyAmount : oldPartyAmount;
+            const oldCurrency = oldV.party_currency_code || oldV.currency_code || "YER";
+            if (oldV.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDelta, oldV.party_id]);
+            else if (oldV.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDelta, oldV.party_id]);
+            else if (oldV.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [oldPartyDelta, oldV.party_id]);
+          }
+
+          await removeJournalPosting("voucher", editingId);
+          await sqlite.runAsync("UPDATE vouchers SET voucher_type=?, cashbox_id=?, party_name=?, amount=?, description=?, created_at=?, party_type=?, party_id=?, currency_code=?, exchange_rate=?, party_amount=?, party_currency_code=?, party_exchange_rate=? WHERE id=?", [vType, cashbox.id, partyRecord.name || "", amt, description.trim(), now, partyType, partyRecord.id, currency.code, cashRate, partyAmount, partyCurrency.code, partyRate, editingId]);
+        } else {
+          voucherId = newId();
+          voucherNo = `${vType === "receipt" ? "RCP" : "PAY"}-${Date.now().toString().slice(-6)}`;
+          await sqlite.runAsync(`INSERT INTO vouchers (id, voucher_no, voucher_type, cashbox_id, party_name, amount, description, created_at, party_type, party_id, currency_code, exchange_rate, party_amount, party_currency_code, party_exchange_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [voucherId, voucherNo, vType, cashbox.id, partyRecord.name || "", amt, description.trim(), now, partyType, partyRecord.id, currency.code, cashRate, partyAmount, partyCurrency.code, partyRate]);
+        }
+
+        const cashDelta = vType === "receipt" ? amt : -amt;
+        await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [cashDelta, cashbox.id]);
+        let partyDelta = 0;
+        if (partyType === "customer") partyDelta = vType === "receipt" ? -partyAmount : partyAmount;
+        else if (partyType === "supplier") partyDelta = vType === "payment" ? -partyAmount : partyAmount;
+        else if (partyType === "account") partyDelta = vType === "receipt" ? partyAmount : -partyAmount;
+        if (partyType === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
+        else if (partyType === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
+        else if (partyType === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [partyDelta, partyRecord.id]);
+
+        await postVoucher(voucherId!, vType, partyType, partyRecord.id, cashbox.id, cashBase, now, {
+          cashAmount: amt,
+          cashCurrency: currency.code,
+          cashRate,
+          partyAmount,
+          partyCurrency: partyCurrency.code,
+          partyRate,
+          partyName: partyRecord.name || null,
+        });
       });
 
-      setAmount(""); setDescription(""); setCashbox(null); setCashboxSearch(""); setPartyRecord(null); setPartyType("none"); setPartySearch(""); setEditingId(null); setPartyAmountStr("");
-      const refreshed: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, COALESCE(currency_code,'YER') AS currency_code FROM cashboxes ORDER BY name");
+      Alert.alert(wasEditing ? "تم التعديل" : "تم الحفظ بنجاح", `رقم السند: ${voucherNo}`);
+      setAmount(""); setDescription(""); setCashbox(null); setCashboxSearch(""); setPartyRecord(null); setPartyType("none"); setPartySearch(""); setEditingId(null); setPartyAmountStr(""); setPartyCurrency(null); setPartyExchangeRateStr("");
+      const refreshed: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, currency_code FROM cashboxes ORDER BY name");
       setCashboxes(refreshed || []);
       await loadHistory();
     } catch (e) {
-      Alert.alert("تعذر الحفظ", String(e) + "\n\n(ملاحظة: إذا استمرت المشكلة، أرسل هذه الرسالة للمطور)");
-    } finally {
-      setSaving(false);
-    }
+      Alert.alert("تعذر الحفظ", String(e));
+    } finally { setSaving(false); }
   };
 
   const printVoucher = async (h: any) => {
@@ -238,7 +227,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   };
 
   const editVoucher = async (h: any) => {
-    setEditingId(h.id); setVType(h.voucher_type); setAmount(String(h.amount)); setDescription(h.description || ""); setPartyAmountStr(h.party_amount !== undefined && h.party_amount !== null ? String(h.party_amount) : ""); setDateStr(h.created_at ? new Date(h.created_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setEditingId(h.id); setVType(h.voucher_type); setAmount(String(h.amount)); setDescription(h.description || ""); setPartyAmountStr(h.party_amount !== undefined && h.party_amount !== null ? String(h.party_amount) : ""); setPartyExchangeRateStr(h.party_exchange_rate !== undefined && h.party_exchange_rate !== null ? String(h.party_exchange_rate) : ""); setDateStr(h.created_at ? new Date(h.created_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
     setPartyType(h.party_type || "none");
     if (h.party_id && h.party_type !== "none") {
       let p = null;
@@ -248,45 +237,49 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
       setPartyRecord(p || null); setPartySearch(p ? p.name : "");
     } else { setPartyRecord(null); setPartySearch(""); }
     if (h.cashbox_id) { const cb = cashboxes.find((c:any) => c.id === h.cashbox_id); setCashbox(cb || null); setCashboxSearch(cb ? cb.name : ""); }
-    if (h.currency_code) { const cur = currencies.find((c:any) => c.code === h.currency_code); if (cur) setCurrency(cur); }
+    if (h.currency_code) {
+      const cur = currencies.find((c:any) => c.code === h.currency_code);
+      if (cur) setCurrency(cur);
+      if (h.party_type && h.party_type !== "none") {
+        const partyCur = currencies.find((c:any) => c.code === (h.party_currency_code || h.currency_code));
+        if (partyCur) setPartyCurrency(partyCur);
+      }
+    }
     setSelectedVoucher(null);
   };
 
   const cancelEdit = () => {
-    setEditingId(null); setVType("receipt"); setAmount(""); setDescription(""); setDateStr(new Date().toISOString().slice(0, 10)); setPartyType("none"); setPartyRecord(null); setPartySearch(""); setCashbox(null); setCashboxSearch(""); setPartyAmountStr("");
+    setEditingId(null); setVType("receipt"); setAmount(""); setDescription(""); setDateStr(new Date().toISOString().slice(0, 10)); setPartyType("none"); setPartyRecord(null); setPartySearch(""); setCashbox(null); setCashboxSearch(""); setPartyAmountStr(""); setPartyCurrency(null); setPartyExchangeRateStr("");
   };
 
   const deleteVoucher = (id: string) => {
-    Alert.alert("تأكيد الحذف", "هل أنت متأكد من حذف هذا السند؟ سيتم عكس تأثيره على الصندوق والطرف.", [
+    Alert.alert("تأكيد الحذف", "هل أنت متأكد من حذف هذا السند؟ سيتم عكس تأثيره على الصندوق والطرف والقيد.", [
       { text: "إلغاء", style: "cancel" },
       { text: "حذف", style: "destructive", onPress: async () => {
-          try {
-            await sqlite.withTransactionAsync(async () => {
+        try {
+          await sqlite.withTransactionAsync(async () => {
             const v: any = await sqlite.getFirstAsync("SELECT * FROM vouchers WHERE id = ?", [id]);
-            if (!v) return;
-            const rate = Number(v.exchange_rate) || 1;
-            const baseAmount = Number(v.amount) * rate;
-            const partyAmount = v.party_amount !== undefined && v.party_amount !== null ? Number(v.party_amount) : baseAmount;
-
-            const delta = v.voucher_type === "receipt" ? -baseAmount : baseAmount;
-            await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [delta, v.cashbox_id]);
-
-            if (v.party_id && v.party_type !== "none") {
-               let pDelta = 0;
-               if (v.party_type === "customer") pDelta = v.voucher_type === "receipt" ? partyAmount : -partyAmount;
-               else if (v.party_type === "supplier") pDelta = v.voucher_type === "payment" ? partyAmount : -partyAmount;
-               else if (v.party_type === "account") pDelta = v.voucher_type === "receipt" ? -partyAmount : partyAmount;
-
-               if (v.party_type === "customer") await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [pDelta, v.party_id]);
-               else if (v.party_type === "supplier") await sqlite.runAsync("UPDATE suppliers SET balance = balance + ? WHERE id = ?", [pDelta, v.party_id]);
-               else if (v.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [pDelta, v.party_id]);
+            if (!v) throw new Error("السند غير موجود");
+            const cashAmount = Number(v.amount) || 0;
+            const partyAmount = v.party_amount == null ? cashAmount : Number(v.party_amount) || 0;
+            const cashDelta = v.voucher_type === "receipt" ? -cashAmount : cashAmount;
+            await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [cashDelta, v.cashbox_id]);
+            if (v.party_id && v.party_type && v.party_type !== "none") {
+              let partyDelta = 0;
+              if (v.party_type === "customer") partyDelta = v.voucher_type === "receipt" ? partyAmount : -partyAmount;
+              else if (v.party_type === "supplier") partyDelta = v.voucher_type === "payment" ? partyAmount : -partyAmount;
+              else if (v.party_type === "account") partyDelta = v.voucher_type === "receipt" ? -partyAmount : partyAmount;
+              const partyCurrency = v.party_currency_code || v.currency_code || "YER";
+              if (v.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [partyDelta, v.party_id]);
+              else if (v.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [partyDelta, v.party_id]);
+              else if (v.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [partyDelta, v.party_id]);
             }
             await removeJournalPosting("voucher", id);
             await sqlite.runAsync("DELETE FROM vouchers WHERE id = ?", [id]);
-            });
-            await loadHistory();
-            Alert.alert("تم الحذف", "تم حذف السند وعكس تأثيره.");
-          } catch (e) { Alert.alert("تعذر الحذف", String(e)); }
+          });
+          await loadHistory();
+          Alert.alert("تم الحذف", "تم حذف السند وعكس الأرصدة والقيد.");
+        } catch (e) { Alert.alert("تعذر الحذف", String(e)); }
       }},
     ]);
   };
@@ -422,8 +415,26 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
 
         {partyType !== "none" && (
           <View style={{ marginTop: 10 }}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>المبلغ المخصوم من حساب الطرف (اختياري - بالعملة الأساسية)</Text>
+            <Text style={[styles.label, { color: colors.textMuted }]}>عملة حساب الطرف</Text>
+            <Pressable style={[styles.picker, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => setShowPartyCurrency((v) => !v)}>
+              <Text style={[styles.pickerText, { color: colors.text }]}>{partyCurrency ? `${partyCurrency.name} (${partyCurrency.symbol})` : "اختر عملة حساب الطرف"}</Text>
+              <Text style={[styles.pickerArrow, { color: colors.textMuted }]}>▼</Text>
+            </Pressable>
+            {showPartyCurrency && (
+              <ScrollView style={[styles.suggestBox, { maxHeight: 160, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
+                {currencies.map((c) => (
+                  <Pressable key={`party-${c.id}`} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setPartyCurrency(c); setPartyExchangeRateStr(String(c.exchangeRate || 1)); setShowPartyCurrency(false); }}>
+                    <Text style={[styles.suggestName, { color: colors.text }]}>{c.name} ({c.symbol})</Text>
+                    <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{c.code} · 1 = {Number(c.exchangeRate || 1).toFixed(2)} YER</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+            <Text style={[styles.label, { color: colors.textMuted }]}>المبلغ في حساب الطرف ({partyCurrency?.symbol || "العملة"})</Text>
             <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={partyAmountStr} onChangeText={setPartyAmountStr} placeholder="يُحسب تلقائياً إذا تُرك فارغاً" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" />
+            <Text style={[styles.label, { color: colors.textMuted }]}>سعر صرف عملة الطرف إلى YER</Text>
+            <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={partyExchangeRateStr} onChangeText={setPartyExchangeRateStr} placeholder={String(partyCurrency?.exchangeRate || 1)} placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" />
+            <Text style={[styles.hint, { color: colors.textMuted }]}>يجب أن تتساوى القيمة الأساسية للطرف مع قيمة الصندوق. مثال: 14,000 YER = 100 SAR بسعر 140.</Text>
           </View>
         )}
 
@@ -474,7 +485,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
                   </Text>
                   {h.party_amount !== undefined && h.party_amount !== null && Number(h.party_amount) !== Number(h.amount) && (
                     <Text style={{ fontSize: 10, color: colors.textMuted, textAlign: "left", marginTop: 2 }}>
-                      الطرف: {Number(h.party_amount).toFixed(2)}
+                      الطرف: {Number(h.party_amount).toFixed(2)} {h.party_currency_code || h.currency_code || "YER"}
                     </Text>
                   )}
                 </View>
@@ -503,7 +514,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
                 </Text>
                 {selectedVoucher.party_amount !== undefined && selectedVoucher.party_amount !== null && Number(selectedVoucher.party_amount) !== Number(selectedVoucher.amount) && (
                   <Text style={[styles.modalText, { color: colors.textMuted, marginTop: 5, fontSize: 14 }]}>
-                    المخصوم من الطرف: {Number(selectedVoucher.party_amount).toFixed(2)}
+                    المخصوم من الطرف: {Number(selectedVoucher.party_amount).toFixed(2)} {selectedVoucher.party_currency_code || selectedVoucher.currency_code || "YER"} — سعر الصرف: {Number(selectedVoucher.party_exchange_rate || 1).toFixed(2)}
                   </Text>
                 )}
               </View>
