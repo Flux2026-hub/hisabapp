@@ -35,52 +35,52 @@ function baseStyles() {
   * { box-sizing: border-box; box-shadow: none !important; }
   body {
     font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
-    direction: rtl; text-align: right; color: #0F172A;
-    font-size: 17px; margin: 0; padding: 0; line-height: 1.6;
+    direction: rtl; text-align: right; color: #102338;
+    font-size: 16px; margin: 0; padding: 0; line-height: 1.6;
   }
-  h1 { font-size: 28px; margin: 0 0 6px; color: #1E40AF; }
-  h2 { font-size: 19px; margin: 22px 0 10px; border-bottom: 2px solid #D6E3F8;
-       padding-bottom: 6px; color: #1E40AF; }
+  h1 { font-size: 26px; margin: 0 0 6px; color: #1C3854; }
+  h2 { font-size: 18px; margin: 22px 0 10px; border-bottom: 1.5px solid #C5D1DE;
+       padding-bottom: 6px; color: #1C3854; }
   .header { display: flex; justify-content: space-between; align-items: flex-start;
-            padding-bottom: 16px; border-bottom: 3px solid #F97316; margin-bottom: 20px; }
-  .brand { font-size: 26px; font-weight: 800; color: #1E40AF; letter-spacing: 0.5px; }
-  .brand-sub { font-size: 18px; color: #8494B0; font-weight: 700; margin-top: 2px; }
-  .company-info { font-size: 18px; color: #64748B; margin-top: 4px; line-height: 1.5; }
-  .doc-title { font-size: 24px; font-weight: 700; color: #0F172A; }
-  .meta { font-size: 16px; color: #0F172A; margin-top: 8px; font-weight: 800; }
-  .info-grid { display: flex; gap: 10px; margin-bottom: 18px; }
-  .info-cell { flex: 1; background: #EFF6FF; border: 1.5px solid #D6E3F8;
-               border-radius: 10px; padding: 8px; }
-  .info-label { font-size: 14px; color: #334155; margin-bottom: 5px; font-weight: 800; }
-  .info-value { font-size: 22px; font-weight: 900; color: #0F172A; }
+            padding-bottom: 14px; border-bottom: 2px solid #F97316; margin-bottom: 18px; }
+  .brand { font-size: 24px; font-weight: 800; color: #102338; letter-spacing: 0.3px; }
+  .brand-sub { font-size: 15px; color: #C2410C; font-weight: 700; margin-top: 2px; }
+  .company-info { font-size: 15px; color: #5E7A99; margin-top: 4px; line-height: 1.5; }
+  .doc-title { font-size: 22px; font-weight: 800; color: #102338; }
+  .meta { font-size: 15px; color: #244667; margin-top: 5px; font-weight: 700; }
+  .info-grid { display: flex; gap: 10px; margin-bottom: 16px; }
+  .info-cell { flex: 1; background: #F2F5F8; border: 1px solid #C5D1DE;
+               border-radius: 10px; padding: 10px 12px; }
+  .info-label { font-size: 13px; color: #5E7A99; margin-bottom: 4px; font-weight: 700; }
+  .info-value { font-size: 20px; font-weight: 800; color: #102338; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
-  th { background: #EA580C; color: #FFFFFF; padding: 12px 10px; font-size: 18px;
-       text-align: right; font-weight: 700; }
-  td { padding: 11px 10px; border-bottom: 1.5px solid #E2E8F0; font-size: 18px;
-       text-align: right; color: #0F172A; }
-  tr:nth-child(even) td { background: #F8FAFC; }
+  th { background: #F2F5F8; color: #102338; padding: 11px 10px; font-size: 16px;
+       text-align: right; font-weight: 800; border-bottom: 2.5px solid #F97316; border-top: 1px solid #C5D1DE; }
+  td { padding: 11px 10px; border-bottom: 1px solid #E5EBF1; font-size: 16px;
+       text-align: right; color: #102338; }
+  tr:nth-child(even) td { background: #FAFBFD; }
   .totals { margin-top: 18px; display: flex; justify-content: flex-end; }
-  .totals-box { width: 65%; }
+  .totals-box { width: 62%; }
   .total-row { display: flex; justify-content: space-between; padding: 8px 0;
-               border-bottom: 1.5px dashed #D6E3F8; font-size: 18px; color: #0F172A; }
-  .total-row.grand { border-top: 3px solid #F97316; border-bottom: none;
-                     font-size: 24px; font-weight: 800; color: #F97316;
-                     padding-top: 14px; margin-top: 6px; }
-  .notes { margin-top: 22px; padding: 14px; background: #EFF6FF;
-           border-left: 5px solid #1E40AF; border-radius: 8px;
-           font-size: 18px; color: #0F172A; }
-  .signature { margin-top: 50px; display: flex; justify-content: space-between;
-               font-size: 17px; color: #64748B; }
-  .signature .line { border-top: 1.5px solid #8494B0; padding-top: 6px;
-                     width: 200px; text-align: center; font-weight: 600; }
-  .footer { margin-top: 35px; padding-top: 12px; border-top: 1.5px solid #D6E3F8;
-            font-size: 18px; color: #8494B0; text-align: center; font-weight: 600; }
+               border-bottom: 1px dashed #C5D1DE; font-size: 17px; color: #102338; }
+  .total-row.grand { border-top: 2px solid #F97316; border-bottom: none;
+                     font-size: 22px; font-weight: 800; color: #C2410C;
+                     padding-top: 12px; margin-top: 6px; }
+  .notes { margin-top: 20px; padding: 12px 14px; background: #F2F5F8;
+           border-right: 4px solid #1C3854; border-radius: 8px;
+           font-size: 16px; color: #102338; }
+  .signature { margin-top: 46px; display: flex; justify-content: space-between;
+               font-size: 15px; color: #5E7A99; }
+  .signature .line { border-top: 1px dashed #91A7BD; padding-top: 6px;
+                     width: 200px; text-align: center; font-weight: 700; }
+  .footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #E5EBF1;
+            font-size: 15px; color: #5E7A99; text-align: center; font-weight: 600; }
   .badge { display: inline-block; padding: 4px 12px; border-radius: 6px;
-           font-size: 17px; font-weight: 800; }
+           font-size: 15px; font-weight: 800; }
   .badge-cash { background: #DCFCE7; color: #059669; }
-  .badge-credit { background: #FEF3C7; color: #D97706; }
+  .badge-credit { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
 `;
 }
 
@@ -128,12 +128,12 @@ async function buildHeaderBlock(docTitle: string, docNumber: string, dateStr: st
   return `
     <div class="header">
       <div>
-        <div class="brand">${escHtml(s.companyNameAr || "فلوكس")}</div>
+        <div class="brand">${escHtml(s.companyNameAr || "حلول النظافة العصرية")}</div>
         ${s.companyNameEn ? `<div class="brand-sub">${escHtml(s.companyNameEn)}</div>` : ""}
         <div class="company-info">${contactLines.join("<br/>")}</div>
       </div>
       <div style="text-align:left;">
-        ${logo ? `<img src="${logo}" style="height:72px; object-fit:contain; display:block; margin-right:auto; margin-bottom:10px;" />` : ""}
+        ${logo ? `<img src="${logo}" style="height:68px; object-fit:contain; display:block; margin-right:auto; margin-bottom:8px;" />` : ""}
         <div class="doc-title">${escHtml(docTitle)}</div>
         <div class="meta">رقم: ${escHtml(docNumber)}</div>
         <div class="meta">التاريخ: ${escHtml(dateStr)}</div>
@@ -199,6 +199,8 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
     )
     .join("");
 
+  const cleanNotes = (data.notes || "").trim();
+
   return `<!DOCTYPE html>
   <html lang="ar" dir="rtl">
   <head><meta charset="utf-8" /><title>${escHtml(docTitle)}</title><style>${baseStyles()}</style></head>
@@ -259,9 +261,9 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
       </div>
     </div>
 
-    ${data.notes ? `<div class="notes"><strong>ملاحظات:</strong> ${escHtml(data.notes)}</div>` : ""}
+    ${cleanNotes ? `<div class="notes"><strong>ملاحظات:</strong> ${escHtml(cleanNotes)}</div>` : ""}
 
-    <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "فلوكس")}</div>
+    <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "حلول النظافة العصرية")}</div>
   </body>
   </html>`;
 }
@@ -271,29 +273,100 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   const logo = s.showLogo ? await getLogoBase64() : null;
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
   const docTitle = data.type === "sales" ? "فاتورة مبيعات" : "فاتورة مشتريات";
+  const partySectionTitle = data.type === "sales" ? "بيانات العميل" : "بيانات المورد";
+  const partyNameLabel = data.type === "sales" ? "اسم العميل :" : "اسم المورد :";
   const dateStr = fmtDocDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;
   const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
-  const hasDiscount = (data.discountAmount ?? 0) > 0;
+  const discountAmt = Number(data.discountAmount || 0);
+  const subtotalAmt =
+    data.subtotal !== undefined && data.subtotal !== null
+      ? Number(data.subtotal)
+      : Number(data.total) + discountAmt;
 
-  const sigRight = s.signatureRight || "توقيع البائع / المندوب";
-  const sigLeft = s.signatureLeft || "توقيع المستلم";
+  const cleanNotes = (data.notes || "").trim();
+  const sigStampTitle = s.signatureRight || "ختم الشركة وتوقيع المسؤول";
+  const sigReceiverTitle = s.signatureLeft || "توقيع المستلم";
+  const footerThanks = s.invoiceFooterText || "شكراً لثقتكم بنا";
+
+  const cornerSvg = `<svg class="corner-decor" width="210" height="145" viewBox="0 0 210 145" xmlns="http://www.w3.org/2000/svg">
+    <g fill="#F97316" opacity="0.16">
+      <circle cx="16" cy="96" r="2.0"/><circle cx="28" cy="84" r="1.8"/><circle cx="42" cy="72" r="1.6"/><circle cx="58" cy="60" r="1.4"/><circle cx="76" cy="50" r="1.2"/>
+      <circle cx="14" cy="112" r="1.7"/><circle cx="26" cy="100" r="1.5"/><circle cx="40" cy="88" r="1.3"/><circle cx="56" cy="76" r="1.1"/>
+      <circle cx="12" cy="126" r="1.3"/><circle cx="24" cy="114" r="1.1"/>
+    </g>
+    <path d="M0,0 L188,0 C128,8 34,20 0,92 Z" fill="#F2F5F8"/>
+    <path d="M0,0 L166,0 C110,6 24,16 0,76 Z" fill="#FFEDD5"/>
+    <path d="M0,0 L146,0 C94,4 18,12 0,58 Z" fill="#F97316" opacity="0.88"/>
+  </svg>`;
+
+  const contactItems: string[] = [];
+  if (s.companyAddress) {
+    contactItems.push(`<div class="contact-item">
+      <svg class="c-icon" width="12" height="12" viewBox="0 0 24 24" fill="#EA580C"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+      <span>${escHtml(s.companyAddress)}</span>
+    </div>`);
+  }
+  if (phones) {
+    contactItems.push(`<div class="contact-item">
+      <svg class="c-icon" width="12" height="12" viewBox="0 0 24 24" fill="#EA580C"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/></svg>
+      <span class="ltr">${escHtml(phones)}</span>
+    </div>`);
+  }
+  if (s.companyEmail) {
+    contactItems.push(`<div class="contact-item">
+      <svg class="c-icon" width="12" height="12" viewBox="0 0 24 24" fill="#EA580C"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+      <span class="ltr">${escHtml(s.companyEmail)}</span>
+    </div>`);
+  }
+  if (s.companyWebsite) {
+    contactItems.push(`<div class="contact-item">
+      <svg class="c-icon" width="12" height="12" viewBox="0 0 24 24" fill="#EA580C"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+      <span class="ltr">${escHtml(s.companyWebsite)}</span>
+    </div>`);
+  }
+  if (s.taxNumber) {
+    contactItems.push(`<div class="contact-item">
+      <span>الرقم الضريبي: <span class="ltr">${escHtml(s.taxNumber)}</span></span>
+    </div>`);
+  }
+
+  const currencyInfo = !data.isBase
+    ? `<span class="ltr">${escHtml(data.currencyCode)}</span> · الصرف: <span class="ltr">${Number(data.exchangeRate || 1).toFixed(4)}</span>`
+    : `<span class="ltr">${escHtml(data.currencyCode)}</span> (${escHtml(symbol)})`;
 
   const rows = data.lines
     .map(
       (l: InvoicePrintLine, index: number) => `
       <tr>
-        <td class="td-center" style="color:#64748B; font-weight:700;">${index + 1}</td>
-        <td>
-          <div class="item-name">${escHtml(l.itemName)}</div>
+        <td style="text-align:center; font-weight:800; color:#315577;">${index + 1}</td>
+        <td style="text-align:right;">
+          <div class="item-title">${escHtml(l.itemName)}</div>
           ${l.itemSku ? `<div class="item-sku">${escHtml(l.itemSku)}</div>` : ""}
         </td>
-        <td class="td-center" style="font-weight:700;">${l.quantity} ${escHtml(l.unit)}</td>
-        <td class="td-left">${fmtMoney(l.unitPrice)} ${escHtml(symbol)}</td>
-        <td class="td-left" style="color:#0B2545;">${fmtMoney(l.quantity * l.unitPrice)} ${escHtml(symbol)}</td>
+        <td style="text-align:center; font-weight:700;">${l.quantity} ${escHtml(l.unit)}</td>
+        <td style="text-align:center; font-weight:700;">${fmtMoney(l.unitPrice)} ${escHtml(symbol)}</td>
+        <td style="text-align:center; font-weight:800; color:#102338;">${fmtMoney(l.quantity * l.unitPrice)} ${escHtml(symbol)}</td>
       </tr>`
     )
     .join("");
+
+  const notesCardHtml = cleanNotes
+    ? `<div class="side-card">
+        <table class="sec-head" style="margin-bottom:4px;">
+          <tr>
+            <td class="icon-col">
+              <div class="icon-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#1C3854" style="vertical-align:middle;"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+              </div>
+            </td>
+            <td class="gap-col"></td>
+            <td class="title-col">ملاحظات</td>
+          </tr>
+        </table>
+        <div class="side-val">${escHtml(cleanNotes)}</div>
+      </div>`
+    : "";
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -301,391 +374,411 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
 <meta charset="utf-8" />
 <title>${escHtml(docTitle)} ${escHtml(data.invoiceNo)}</title>
 <style>
-  @page { size: A4; margin: 14mm; }
+  @page { size: A4; margin: 0; }
   * { box-sizing: border-box; box-shadow: none !important; }
   body {
     font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
     direction: rtl;
-    color: #0F172A;
+    color: #102338;
     background: #FFFFFF;
     margin: 0;
     padding: 0;
-    font-size: 13px;
+    font-size: 12.5px;
     line-height: 1.5;
   }
+  .page { position: relative; padding: 14mm 15mm 12mm 15mm; }
+  .corner-decor { position: fixed; top: 0; left: 0; z-index: 0; }
+  .content { position: relative; z-index: 1; }
 
-  .header-card {
-    background: #EFF6FF;
-    border: 1px solid #DBEAFE;
-    border-top: 4px solid #2563EB;
-    border-radius: 12px;
-    padding: 18px 22px 16px 22px;
-    margin-bottom: 14px;
-  }
-  .layout-table { width: 100%; border-collapse: collapse; }
-  .layout-table td { border: none; padding: 0; vertical-align: middle; }
+  .header-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+  .header-table td { vertical-align: middle; padding: 0; }
+  .company-cell { width: 54%; text-align: right; }
+  .v-sep-wrap { width: 4%; text-align: center; }
+  .v-sep { width: 1px; height: 92px; background: #C5D1DE; margin: 0 auto; }
+  .logo-cell { width: 42%; text-align: center; }
+  .company-name { font-size: 23px; font-weight: 800; color: #102338; line-height: 1.25; }
+  .company-sub { font-size: 12px; font-weight: 700; color: #C2410C; margin-top: 3px; margin-bottom: 9px; }
+  .contact-item { font-size: 11.8px; font-weight: 600; color: #244667; margin-top: 4px; }
+  .c-icon { display: inline-block; vertical-align: -2px; margin-left: 7px; }
+  .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
+  .logo-img { height: 94px; max-width: 215px; width: auto; object-fit: contain; }
 
-  .brand-wrap {
-    padding-bottom: 14px;
-    border-bottom: 1px solid #DBEAFE;
-  }
-  .company-name {
-    font-size: 20px;
-    font-weight: 800;
-    color: #0B2545;
-    line-height: 1.3;
-  }
-  .company-en {
-    font-size: 11px;
-    font-weight: 600;
-    color: #64748B;
-    letter-spacing: 0.7px;
-    margin-top: 2px;
-  }
-  .company-phone {
-    font-size: 12.5px;
-    font-weight: 700;
-    color: #1E40AF;
-    margin-top: 6px;
-  }
-  .phone-num {
-    direction: ltr;
-    unicode-bidi: embed;
-    display: inline-block;
-  }
-  .phone-icon {
-    display: inline-block;
-    vertical-align: -2px;
-    margin-left: 6px;
-  }
-  .logo-img {
-    height: 62px;
-    max-width: 150px;
-    width: auto;
-    object-fit: contain;
-    display: block;
-    margin-right: auto;
-  }
-
-  .doc-wrap { padding-top: 13px; }
+  .meta-band { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+  .meta-band > tbody > tr > td { vertical-align: middle; padding: 0; }
   .doc-title {
-    font-size: 19px;
+    font-size: 22px;
     font-weight: 800;
-    color: #0B2545;
-  }
-  .doc-meta { text-align: left; }
-  .inv-no {
-    font-size: 16px;
-    font-weight: 800;
-    color: #0B2545;
-    line-height: 1.35;
-  }
-  .inv-no-val {
-    color: #1E40AF;
-    direction: ltr;
-    unicode-bidi: embed;
+    color: #102338;
     display: inline-block;
-    margin-right: 4px;
+    padding-bottom: 6px;
+    border-bottom: 2.5px solid #F97316;
   }
-  .inv-date {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #1E293B;
-    margin-top: 2px;
-  }
-  .date-val {
-    direction: ltr;
-    unicode-bidi: embed;
-    display: inline-block;
-    margin-right: 4px;
-  }
-
-  .info-grid {
+  .mini-card {
     width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 16px;
-  }
-  .info-grid td { padding: 0; vertical-align: top; }
-  .info-box {
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-radius: 10px;
-    padding: 12px 16px;
-    min-height: 82px;
-  }
-  .info-label {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: #64748B;
-    margin-bottom: 3px;
-  }
-  .info-val {
-    font-size: 15px;
-    font-weight: 800;
-    color: #0F172A;
-  }
-  .info-sub {
-    font-size: 12px;
-    font-weight: 700;
-    color: #475569;
-    margin-top: 3px;
-  }
-
-  .table-wrap {
-    border: 1px solid #E2E8F0;
+    border: 1px solid #C5D1DE;
     border-radius: 10px;
     overflow: hidden;
-    margin-bottom: 18px;
+    background: #FFFFFF;
   }
-  table.items {
-    width: 100%;
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
+  .mini-table { width: 100%; border-collapse: collapse; }
+  .mini-table td {
+    padding: 7px 12px;
+    font-size: 12.2px;
+    border-bottom: 1px solid #E5EBF1;
+    vertical-align: middle;
   }
+  .mini-table tr:last-child td { border-bottom: none; }
+  .mini-lbl { font-weight: 700; color: #315577; text-align: right; width: 42%; background: #F2F5F8; border-left: 1px solid #E5EBF1; }
+  .mini-val { font-weight: 800; text-align: left; color: #102338; }
+  .mini-val.orange { color: #C2410C; font-size: 13.5px; }
+
+  .party-card {
+    border: 1px solid #C5D1DE;
+    border-radius: 10px;
+    padding: 12px 16px;
+    background: #FFFFFF;
+    margin-bottom: 16px;
+  }
+  .party-grid { width: 100%; border-collapse: collapse; }
+  .party-grid > tbody > tr > td { vertical-align: top; padding: 0; }
+  .party-sep { width: 1px; background: #E5EBF1; height: 80px; margin: 0 auto; }
+  .sec-head { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  .sec-head td.icon-col { width: 26px; padding: 0; vertical-align: middle; }
+  .sec-head td.gap-col { width: 8px; padding: 0; }
+  .sec-head td.title-col {
+    padding: 0;
+    vertical-align: middle;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #1C3854;
+    text-align: right;
+  }
+  .icon-badge {
+    width: 26px;
+    height: 26px;
+    background: #F2F5F8;
+    border: 1px solid #C5D1DE;
+    border-radius: 6px;
+    text-align: center;
+    line-height: 24px;
+  }
+  .field-row { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  .field-row td { padding: 4px 0; font-size: 12.2px; vertical-align: bottom; }
+  .field-lbl { width: 82px; font-weight: 700; color: #5E7A99; white-space: nowrap; }
+  .field-val { font-weight: 700; color: #102338; border-bottom: 1px dotted #C5D1DE; padding-bottom: 2px; }
+
+  .items-wrap {
+    border: 1px solid #C5D1DE;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+  table.items { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   table.items thead { display: table-header-group; }
   table.items tr { page-break-inside: avoid; }
   table.items thead th {
-    background: #EA580C;
-    color: #FFFFFF;
-    font-size: 13px;
-    font-weight: 700;
-    padding: 11px 14px;
-    text-align: right;
+    background: #F2F5F8;
+    color: #102338;
+    font-size: 12.2px;
+    font-weight: 800;
+    padding: 10px 10px;
+    text-align: center;
+    border-bottom: 2.5px solid #F97316;
+    border-left: 1px solid #E5EBF1;
   }
-  table.items thead th.center { text-align: center; }
-  table.items thead th.left { text-align: left; }
+  table.items thead th:last-child { border-left: none; }
+  .num-head-pill {
+    display: inline-block;
+    border: 1px solid #FED7AA;
+    background: #FFF7ED;
+    color: #C2410C;
+    border-radius: 5px;
+    padding: 1px 9px;
+    font-weight: 800;
+  }
   table.items tbody td {
-    padding: 13px 14px;
-    font-size: 13.5px;
-    color: #0F172A;
-    border-bottom: 1px solid #F1F5F9;
+    padding: 11px 10px;
+    font-size: 12.5px;
+    color: #102338;
+    border-bottom: 1px solid #E5EBF1;
+    border-left: 1px solid #E5EBF1;
     vertical-align: middle;
   }
+  table.items tbody td:last-child { border-left: none; }
   table.items tbody tr:last-child td { border-bottom: none; }
-  .td-center { text-align: center; }
-  .td-left { text-align: left; font-weight: 700; }
-  .item-name { font-weight: 700; color: #0F172A; font-size: 14px; }
-  .item-sku { font-size: 11.5px; color: #64748B; margin-top: 2px; font-weight: 600; }
+  table.items tbody tr:nth-child(even) td { background: #FAFBFD; }
+  .item-title { font-weight: 700; color: #102338; font-size: 13px; }
+  .item-sku { font-size: 11px; color: #5E7A99; font-weight: 600; margin-top: 2px; }
 
-  .total-outer {
-    width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 24px;
+  .summary-grid { width: 100%; border-collapse: collapse; margin-bottom: 22px; }
+  .summary-grid > tbody > tr > td { vertical-align: top; padding: 0; }
+  .side-card {
+    border: 1px solid #C5D1DE;
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: #FFFFFF;
   }
-  .total-outer td { border: none; padding: 0; }
-  .total-card {
-    background: #EFF6FF;
-    border: 1px solid #DBEAFE;
-    border-radius: 12px;
-    padding: 16px 20px 18px 20px;
+  .side-val {
+    font-size: 12px;
+    font-weight: 600;
+    color: #315577;
+    margin-top: 4px;
+    line-height: 1.6;
   }
-  .sub-totals {
-    margin-bottom: 10px;
+  .totals-wrap {
+    border: 1px solid #C5D1DE;
+    border-radius: 10px;
+    overflow: hidden;
   }
-  .sub-row-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
+  table.totals { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.totals td {
+    padding: 8.5px 12px;
+    font-size: 12.3px;
+    border-bottom: 1px solid #E5EBF1;
+    vertical-align: middle;
   }
-  .sub-row-table td {
-    border: none;
-    padding: 3px 0;
-    font-size: 13px;
+  table.totals tr:last-child td { border-bottom: none; }
+  td.t-lbl {
+    width: 50%;
+    background: #F2F5F8;
+    color: #1C3854;
     font-weight: 700;
-    color: #334155;
+    text-align: center;
+    border-left: 1px solid #E5EBF1;
   }
-  .sub-row-table td.val { text-align: left; }
-  .sub-row-table tr.disc td { color: #DC2626; }
-  .total-inner-wrap {
-    border-top: 2px solid #2B5499;
-    padding-top: 12px;
-  }
-  .total-inner { width: 100%; border-collapse: collapse; }
-  .total-inner td { border: none; padding: 0; vertical-align: middle; }
-  .total-label {
-    font-size: 17px;
+  td.t-val {
+    width: 50%;
+    background: #FFFFFF;
+    color: #102338;
     font-weight: 800;
-    color: #1E3A8A;
-    text-align: right;
+    text-align: center;
   }
-  .total-val {
-    font-size: 19px;
+  tr.t-grand td.t-lbl {
+    background: #1C3854;
+    color: #FFFFFF;
+    font-size: 13px;
     font-weight: 800;
-    color: #1E40AF;
-    text-align: left;
-    font-variant-numeric: tabular-nums;
+    border-top: 2px solid #F97316;
+    border-left: none;
   }
-
-  .modern-note {
-    margin-bottom: 22px;
-    padding: 11px 14px;
-    border: 1px solid #FED7AA;
-    border-right: 4px solid #EA580C;
+  tr.t-grand td.t-val {
     background: #FFF7ED;
-    border-radius: 8px;
-    font-size: 12.5px;
-    color: #7C2D12;
+    color: #C2410C;
+    font-size: 14.5px;
+    font-weight: 800;
+    border-top: 2px solid #F97316;
   }
 
-  .sig-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 24px;
-    margin-bottom: 24px;
-  }
-  .sig-table td { padding: 0; text-align: center; }
-  .sig-line {
-    border-bottom: 1px dashed #94A3B8;
-    height: 28px;
+  .sig-row-grid { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+  .sig-row-grid > tbody > tr > td { vertical-align: top; padding: 0; }
+  .stamp-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #244667;
+    text-align: center;
     margin-bottom: 6px;
   }
-  .sig-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: #475569;
+  .stamp-box {
+    border: 1px dashed #91A7BD;
+    border-radius: 10px;
+    height: 74px;
+    background: #FFFFFF;
   }
 
-  .footer {
-    border-top: 1px solid #E2E8F0;
-    padding-top: 12px;
+  .thanks-table { width: 100%; border-collapse: collapse; margin-top: 16px; margin-bottom: 12px; }
+  .thanks-table td { vertical-align: middle; padding: 0; }
+  .thanks-line { height: 1.5px; background: #FED7AA; }
+  .thanks-text { font-size: 14px; font-weight: 800; color: #1C3854; text-align: center; padding: 0 14px; white-space: nowrap; }
+  .footer-strip { border-top: 1px solid #E5EBF1; padding-top: 10px; width: 100%; border-collapse: collapse; }
+  .footer-strip td { vertical-align: middle; padding: 0 4px; font-size: 11.5px; color: #5E7A99; }
+  .orange-badge {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    background: #FFF7ED;
+    border: 1px solid #FED7AA;
+    border-radius: 6px;
     text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: #64748B;
+    line-height: 20px;
+    vertical-align: middle;
+    margin-left: 6px;
   }
 </style>
 </head>
 <body>
-  <div class="header-card">
-    <div class="brand-wrap">
-      <table class="layout-table">
+  ${cornerSvg}
+  <div class="page">
+    <div class="content">
+      <table class="header-table">
         <tr>
-          <td style="text-align: right;">
-            <div class="company-name">${escHtml(s.companyNameAr || "فلوكس")}</div>
-            ${s.companyNameEn ? `<div class="company-en">${escHtml(s.companyNameEn)}</div>` : ""}
+          <td class="company-cell">
+            <div class="company-name">${escHtml(s.companyNameAr || "حلول النظافة العصرية")}</div>
+            ${s.companyNameEn ? `<div class="company-sub">${escHtml(s.companyNameEn)}</div>` : ""}
+            ${contactItems.join("")}
+          </td>
+          ${logo ? `<td class="v-sep-wrap"><div class="v-sep"></div></td><td class="logo-cell"><img class="logo-img" src="${logo}" alt="logo" /></td>` : ""}
+        </tr>
+      </table>
+
+      <table class="meta-band">
+        <tr>
+          <td style="width: 50%; text-align: right;">
+            <div class="doc-title">${escHtml(docTitle)}</div>
+          </td>
+          <td style="width: 4%;"></td>
+          <td style="width: 46%;">
+            <div class="mini-card">
+              <table class="mini-table">
+                <tr>
+                  <td class="mini-lbl">رقم الفاتورة :</td>
+                  <td class="mini-val orange"><span class="ltr">${escHtml(data.invoiceNo)}</span></td>
+                </tr>
+                <tr>
+                  <td class="mini-lbl">التاريخ :</td>
+                  <td class="mini-val"><span class="ltr">${escHtml(dateStr)}</span></td>
+                </tr>
+              </table>
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <div class="party-card">
+        <table class="party-grid">
+          <tr>
+            <td style="width: 56%;">
+              <table class="sec-head">
+                <tr>
+                  <td class="icon-col">
+                    <div class="icon-badge">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="#1C3854" style="vertical-align:middle;"><path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v3h20v-3c0-3.33-6.67-5-10-5z"/></svg>
+                    </div>
+                  </td>
+                  <td class="gap-col"></td>
+                  <td class="title-col">${escHtml(partySectionTitle)}</td>
+                </tr>
+              </table>
+              <table class="field-row">
+                <tr>
+                  <td class="field-lbl">${escHtml(partyNameLabel)}</td>
+                  <td class="field-val">${escHtml(data.partyName)}</td>
+                </tr>
+                <tr>
+                  <td class="field-lbl">رقم الجوال :</td>
+                  <td class="field-val"><span class="ltr">${escHtml(data.partyPhone || "—")}</span></td>
+                </tr>
+              </table>
+            </td>
+            <td style="width: 4%;"><div class="party-sep"></div></td>
+            <td style="width: 40%;">
+              <table class="sec-head">
+                <tr>
+                  <td class="icon-col">
+                    <div class="icon-badge">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="#1C3854" style="vertical-align:middle;"><path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
+                    </div>
+                  </td>
+                  <td class="gap-col"></td>
+                  <td class="title-col">تفاصيل السداد</td>
+                </tr>
+              </table>
+              <table class="field-row">
+                <tr>
+                  <td class="field-lbl">طريقة الدفع :</td>
+                  <td class="field-val">${paymentLabel}${data.cashboxName ? ` · ${escHtml(data.cashboxName)}` : ""}</td>
+                </tr>
+                <tr>
+                  <td class="field-lbl">العملة :</td>
+                  <td class="field-val">${currencyInfo}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="items-wrap">
+        <table class="items">
+          <thead>
+            <tr>
+              <th style="width: 8%;"><span class="num-head-pill">م</span></th>
+              <th style="width: 44%;">البيان (الصنف والرمز)</th>
+              <th style="width: 14%;">الكمية</th>
+              <th style="width: 16%;">سعر الوحدة</th>
+              <th style="width: 18%;">القيمة الإجمالية</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+
+      <table class="summary-grid">
+        <tr>
+          <td style="width: 50%;">${notesCardHtml}</td>
+          <td style="width: 4%;"></td>
+          <td style="width: 46%;">
+            <div class="totals-wrap">
+              <table class="totals">
+                <tr>
+                  <td class="t-lbl">المجموع الفرعي</td>
+                  <td class="t-val">${fmtMoney(subtotalAmt)} ${escHtml(symbol)}</td>
+                </tr>
+                <tr>
+                  <td class="t-lbl">الخصم${discountAmt > 0 && data.discountType === "percent" ? ` (${data.discountValue ?? 0}%)` : ""}</td>
+                  <td class="t-val"${discountAmt > 0 ? ' style="color:#DC2626;"' : ""}>${discountAmt > 0 ? "- " : ""}${fmtMoney(discountAmt)} ${escHtml(symbol)}</td>
+                </tr>
+                <tr class="t-grand">
+                  <td class="t-lbl">المبلغ الإجمالي</td>
+                  <td class="t-val">${fmtMoney(data.total)} ${escHtml(symbol)}</td>
+                </tr>
+              </table>
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <table class="sig-row-grid">
+        <tr>
+          <td style="width: 46%;">
+            <div class="stamp-title">${escHtml(sigReceiverTitle)}</div>
+            <div class="stamp-box"></div>
+          </td>
+          <td style="width: 8%;"></td>
+          <td style="width: 46%;">
+            <div class="stamp-title">${escHtml(sigStampTitle)}</div>
+            <div class="stamp-box"></div>
+          </td>
+        </tr>
+      </table>
+
+      <table class="thanks-table">
+        <tr>
+          <td style="width: 36%;"><div class="thanks-line"></div></td>
+          <td class="thanks-text">${escHtml(footerThanks)}</td>
+          <td style="width: 36%;"><div class="thanks-line"></div></td>
+        </tr>
+      </table>
+
+      <table class="footer-strip">
+        <tr>
+          <td style="text-align: right; width: 52%;">
+            <strong style="color:#102338;">${escHtml(s.companyNameAr || "حلول النظافة العصرية")}</strong>
+          </td>
+          <td style="text-align: left; width: 48%;">
             ${
               phones
-                ? `<div class="company-phone">
-                    <svg class="phone-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1E40AF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                    </svg>
-                    <span class="phone-num">${escHtml(phones)}</span>
-                  </div>`
+                ? `<span class="orange-badge">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="#EA580C" style="vertical-align:middle;"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/></svg>
+                  </span>
+                  <span style="font-weight:700; color:#1C3854;">خدمة العملاء: </span>
+                  <span class="ltr" style="font-weight:800; color:#C2410C;">${escHtml(phones)}</span>`
                 : ""
             }
           </td>
-          ${
-            logo
-              ? `<td style="width: 140px; text-align: left;">
-                  <img class="logo-img" src="${logo}" alt="logo" />
-                </td>`
-              : ""
-          }
-        </tr>
-      </table>
-    </div>
-
-    <div class="doc-wrap">
-      <table class="layout-table">
-        <tr>
-          <td style="text-align: right;">
-            <div class="doc-title">${escHtml(docTitle)}</div>
-          </td>
-          <td class="doc-meta">
-            <div class="inv-no">رقم الفاتورة:<span class="inv-no-val">${escHtml(data.invoiceNo)}</span></div>
-            <div class="inv-date">التاريخ:<span class="date-val">${escHtml(dateStr)}</span></div>
-          </td>
         </tr>
       </table>
     </div>
   </div>
-
-  <table class="info-grid">
-    <tr>
-      <td style="width: 49%;">
-        <div class="info-box">
-          <div class="info-label">${escHtml(data.partyLabel)}</div>
-          <div class="info-val">${escHtml(data.partyName)}</div>
-          ${data.partyPhone ? `<div class="info-sub">الهاتف: ${escHtml(data.partyPhone)}</div>` : ""}
-        </div>
-      </td>
-      <td style="width: 2%;"></td>
-      <td style="width: 49%;">
-        <div class="info-box">
-          <div class="info-label">طريقة الدفع</div>
-          <div class="info-val">${paymentLabel}</div>
-          <div class="info-sub">العملة: ${escHtml(data.currencyCode)}${!data.isBase ? ` · الصرف: ${Number(data.exchangeRate || 1).toFixed(4)}` : ""}</div>
-        </div>
-      </td>
-    </tr>
-  </table>
-
-  <div class="table-wrap">
-    <table class="items">
-      <thead>
-        <tr>
-          <th class="center" style="width: 7%;">#</th>
-          <th style="width: 45%;">الصنف والرمز</th>
-          <th class="center" style="width: 15%;">الكمية</th>
-          <th class="left" style="width: 16%;">سعر الوحدة</th>
-          <th class="left" style="width: 17%;">الإجمالي</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
-  </div>
-
-  <table class="total-outer">
-    <tr>
-      <td style="width: 42%;"></td>
-      <td style="width: 58%;">
-        <div class="total-card">
-          ${
-            hasDiscount
-              ? `<div class="sub-totals">
-                  <table class="sub-row-table">
-                    <tr>
-                      <td>الإجمالي الفرعي</td>
-                      <td class="val">${fmtMoney(data.subtotal ?? data.total)} ${escHtml(symbol)}</td>
-                    </tr>
-                    <tr class="disc">
-                      <td>الخصم ${data.discountType === "percent" ? `(${data.discountValue ?? 0}%)` : ""}</td>
-                      <td class="val">- ${fmtMoney(data.discountAmount || 0)} ${escHtml(symbol)}</td>
-                    </tr>
-                  </table>
-                </div>`
-              : ""
-          }
-          <div class="total-inner-wrap">
-            <table class="total-inner">
-              <tr>
-                <td class="total-label">الإجمالي</td>
-                <td class="total-val">${fmtMoney(data.total)} ${escHtml(symbol)}</td>
-              </tr>
-            </table>
-          </div>
-        </div>
-      </td>
-    </tr>
-  </table>
-
-  ${data.notes ? `<div class="modern-note"><strong>ملاحظات:</strong> ${escHtml(data.notes)}</div>` : ""}
-
-  <table class="sig-table">
-    <tr>
-      <td style="width: 44%;">
-        <div class="sig-line"></div>
-        <div class="sig-label">${escHtml(sigRight)}</div>
-      </td>
-      <td style="width: 12%;"></td>
-      <td style="width: 44%;">
-        <div class="sig-line"></div>
-        <div class="sig-label">${escHtml(sigLeft)}</div>
-      </td>
-    </tr>
-  </table>
-
-  <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "فلوكس")}</div>
 </body>
 </html>`;
 }
@@ -733,13 +826,13 @@ export async function buildVoucherHtml(data: VoucherPrintData): Promise<string> 
     </div>
   </div>
 
-  <div style="margin-top:30px; padding:26px; background:#EFF6FF; border:2px solid #D6E3F8;
-              border-radius:12px; text-align:center;">
+  <div style="margin-top:26px; padding:24px; background:#F2F5F8; border:1px solid #C5D1DE;
+              border-top:3px solid #F97316; border-radius:12px; text-align:center;">
     <div class="info-label" style="font-size:14px;">المبلغ</div>
-    <div style="font-size:38px; font-weight:800; color:#F97316; margin-top:10px;">
+    <div style="font-size:36px; font-weight:800; color:#C2410C; margin-top:8px;">
       ${fmtMoney(data.amount)} ${escHtml(data.currencySymbol)}
     </div>
-    <div style="margin-top:12px;">
+    <div style="margin-top:10px;">
       <span class="badge ${badgeClass}">${escHtml(title)}</span>
     </div>
   </div>
@@ -748,7 +841,7 @@ export async function buildVoucherHtml(data: VoucherPrintData): Promise<string> 
 
   ${signaturesHtml}
 
-  <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "فلوكس")}</div>
+  <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "حلول النظافة العصرية")}</div>
 </body>
 </html>`;
 }
@@ -805,7 +898,7 @@ export async function buildJournalHtml(data: JournalPrintData): Promise<string> 
     </thead>
     <tbody>${rows}</tbody>
     <tfoot>
-      <tr style="background:#EFF6FF; font-weight:800; color:#1E40AF;">
+      <tr style="background:#F2F5F8; font-weight:800; color:#1C3854;">
         <td colspan="2" style="text-align:right; font-size:16px;">الإجمالي</td>
         <td style="font-size:16px;">${fmtMoney(data.totalDebit)}</td>
         <td style="font-size:16px;">${fmtMoney(data.totalCredit)}</td>
@@ -813,7 +906,7 @@ export async function buildJournalHtml(data: JournalPrintData): Promise<string> 
     </tfoot>
   </table>
 
-  <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "فلوكس")}</div>
+  <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "حلول النظافة العصرية")}</div>
 </body>
 </html>`;
 }
