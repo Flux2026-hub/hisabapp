@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import SalesReport from "./SalesReport";
 import PurchaseReport from "./PurchaseReport";
 import InventoryReport from "./InventoryReport";
@@ -9,26 +10,45 @@ import CashboxesReport from "./CashboxesReport";
 import AccountsReport from "./AccountsReport";
 import TrialBalanceScreen from "./TrialBalanceScreen";
 import CommissionsReport from "./CommissionsReport";
-import ProfitLossReport from "./ProfitLossReport"; // 🚀 استدعاء التقرير الجديد
+import ProfitLossReport from "./ProfitLossReport";
 import { useTheme } from "../ThemeContext";
 
-type ReportKey = "menu" | "sales" | "purchase" | "inventory" | "customers" | "suppliers" | "cashboxes" | "accounts" | "commissions" | "trial" | "profitLoss";
+type ReportKey =
+  | "menu"
+  | "sales"
+  | "purchase"
+  | "inventory"
+  | "customers"
+  | "suppliers"
+  | "cashboxes"
+  | "accounts"
+  | "commissions"
+  | "trial"
+  | "profitLoss";
 
-const MENU: { key: ReportKey; label: string; desc: string; color: string }[] = [
-  { key: "sales", label: "تقرير المبيعات", desc: "كل فواتير المبيعات في الفترة", color: "#0b806c" },
-  { key: "purchase", label: "تقرير المشتريات", desc: "كل فواتير المشتريات في الفترة", color: "#92400e" },
-  { key: "inventory", label: "تقرير المخزون", desc: "أرصدة الأصناف وقيمة المخزون", color: "#1E40AF" },
-  { key: "customers", label: "تقرير العملاء", desc: "قائمة العملاء + كشف حساب", color: "#059669" },
-  { key: "suppliers", label: "تقرير الموردين", desc: "قائمة الموردين + كشف حساب", color: "#7c2d12" },
-  { key: "cashboxes", label: "تقرير الصناديق", desc: "أرصدة وحركات كل صندوق", color: "#1e40af" },
-  { key: "accounts", label: "تقرير الحسابات", desc: "شجرة الحسابات والأرصدة", color: "#7c3aed" },
-  { key: "trial", label: "ميزان المراجعة", desc: "ملخص مدين ودائن لجميع الحسابات", color: "#0F172A" },
-  { key: "commissions", label: "تقرير العمولات", desc: "مبيعات وعمولات مناديب البيع", color: "#c2410c" },
-  { key: "profitLoss", label: "الأرباح والخسائر", desc: "ملخص الإيرادات والمصروفات وصافي الربح", color: "#059669" }, // 🚀 التقرير الجديد
+type MenuCard = {
+  key: Exclude<ReportKey, "menu">;
+  label: string;
+  desc: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  accent: string;
+};
+
+const MENU: MenuCard[] = [
+  { key: "sales", label: "تقرير المبيعات", desc: "الفواتير والمرتجعات وصافي البيع", icon: "chart-line", accent: "#1E40AF" },
+  { key: "purchase", label: "تقرير المشتريات", desc: "فواتير ومرتجعات المشتريات", icon: "cart-outline", accent: "#F97316" },
+  { key: "inventory", label: "تقرير المخزون", desc: "الأرصدة والتكاليف وتنبيهات النفاد", icon: "package-variant-closed", accent: "#0284C7" },
+  { key: "customers", label: "كشوف العملاء", desc: "الأرصدة وكشف الحساب بالعملات", icon: "account-group-outline", accent: "#059669" },
+  { key: "suppliers", label: "كشوف الموردين", desc: "أرصدة الموردين وكشف الحساب", icon: "truck-delivery-outline", accent: "#0B2545" },
+  { key: "cashboxes", label: "حركة الصناديق", desc: "السيولة والوارد والصادر لكل صندوق", icon: "wallet-outline", accent: "#1E40AF" },
+  { key: "accounts", label: "أرصدة الحسابات", desc: "الدليل المحاسبي وتجميع الأرصدة", icon: "file-tree-outline", accent: "#475569" },
+  { key: "trial", label: "ميزان المراجعة", desc: "افتتاحي وحركة وختامي والتحقق", icon: "scale-balance", accent: "#0B2545" },
+  { key: "profitLoss", label: "الأرباح والخسائر", desc: "مجمل الربح وصافي الربح والهوامش", icon: "finance", accent: "#059669" },
+  { key: "commissions", label: "عمولات المناديب", desc: "صافي المبيعات والعمولة بعد المرتجع", icon: "account-tie-outline", accent: "#F97316" },
 ];
 
 export default function ReportsIndex({ onBack }: { onBack: () => void }) {
-  const { colors } = useTheme();
+  const { colors } = useTheme() as any;
   const [key, setKey] = useState<ReportKey>("menu");
   const goMenu = () => setKey("menu");
 
@@ -41,22 +61,40 @@ export default function ReportsIndex({ onBack }: { onBack: () => void }) {
   if (key === "accounts") return <AccountsReport onBack={goMenu} />;
   if (key === "trial") return <TrialBalanceScreen onBack={goMenu} />;
   if (key === "commissions") return <CommissionsReport onBack={goMenu} />;
-  if (key === "profitLoss") return <ProfitLossReport onBack={goMenu} />; // 🚀 تفعيل التقرير الجديد
+  if (key === "profitLoss") return <ProfitLossReport onBack={goMenu} />;
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-        <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
+    <ScrollView contentContainerStyle={styles.scrollContainer}>
+      <Pressable onPress={onBack} style={styles.back}>
+        <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى المحاسبة</Text>
       </Pressable>
-
-      <Text style={[styles.screenTitle, { color: colors.text }]}>التقارير</Text>
-      <Text style={[styles.hint, { color: colors.textMuted }]}>اختر التقرير المطلوب. جميع التقارير محلية وتعمل بدون إنترنت.</Text>
+      <Text style={[styles.screenTitle, { color: colors.text }]}>التقارير المحاسبية</Text>
+      <Text style={[styles.hint, { color: colors.textMuted }]}>
+        جميع التقارير تعمل محلياً وتدعم التصدير الموحد إلى PDF وExcel.
+      </Text>
 
       <View style={styles.grid}>
         {MENU.map((m) => (
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={m.key} onPress={() => setKey(m.key)} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, { borderRightColor: m.color, borderRightWidth: 5 }]}>
+          <Pressable
+            key={m.key}
+            onPress={() => setKey(m.key)}
+            style={[
+              styles.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.iconWrap,
+                { backgroundColor: colors.isDark ? "#0F172A" : "#EFF6FF" },
+              ]}
+            >
+              <MaterialCommunityIcons name={m.icon} size={24} color={m.accent} />
+            </View>
             <Text style={[styles.cardTitle, { color: colors.text }]}>{m.label}</Text>
-            <Text style={[styles.cardDesc, { color: colors.textMuted }]}>{m.desc}</Text>
+            <Text style={[styles.cardDesc, { color: colors.textMuted }]} numberOfLines={2}>
+              {m.desc}
+            </Text>
           </Pressable>
         ))}
       </View>
@@ -65,13 +103,28 @@ export default function ReportsIndex({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
-  backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  hint: { fontSize: 12, marginBottom: 14, lineHeight: 18, textAlign: "left", width: "100%" },
-  grid: { gap: 10 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 16 },
-  cardTitle: { fontSize: 16, fontWeight: "800", textAlign: "right", width: "100%", fontFamily: "CodecBold" },
-  cardDesc: { fontSize: 12, textAlign: "right", marginTop: 6 },
+  scrollContainer: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 40 },
+  back: { paddingVertical: 8, alignSelf: "flex-end", marginBottom: 4 },
+  backText: { fontWeight: "700", fontSize: 13 },
+  screenTitle: { fontSize: 22, fontFamily: "CodecBold", textAlign: "right", width: "100%" },
+  hint: { fontSize: 12, marginTop: 4, marginBottom: 14, textAlign: "right", width: "100%" },
+  grid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 10 },
+  card: {
+    width: "48%",
+    flexGrow: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    alignItems: "flex-end",
+  },
+  iconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  cardTitle: { fontSize: 14, fontFamily: "CodecBold", textAlign: "right", width: "100%" },
+  cardDesc: { fontSize: 11, textAlign: "right", marginTop: 4, lineHeight: 16, width: "100%" },
 });

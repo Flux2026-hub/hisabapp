@@ -1,246 +1,547 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View, Pressable, TextInput } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { sqlite } from "../../db/local";
 import ReportHeader from "./components/ReportHeader";
 import ReportSummary from "./components/ReportSummary";
+import DateRangePicker from "./components/DateRangePicker";
 import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions";
 import { useTheme } from "../ThemeContext";
+import {
+  buildCsv,
+  buildReportPdfHtml,
+  dayEndMs,
+  dayStartMs,
+  firstOfMonthStr,
+  fmt,
+  fmtDate,
+  localDateStr,
+  num,
+} from "./reportUtils";
+
+type RepSummary = {
+  id: string;
+  code: string;
+  name: string;
+  commission_rate: number;
+  invoicesCount: number;
+  returnsCount: number;
+  grossSales: number;
+  returnsTotal: number;
+  netSales: number;
+  grossCommission: number;
+  returnsCommission: number;
+  netCommission: number;
+};
+
+type RepDetailRow = {
+  id: string;
+  kind: "invoice" | "return";
+  ref: string;
+  party_name: string;
+  total: number;
+  currency_code: string;
+  exchange_rate: number;
+  base_total: number;
+  commission_orig: number;
+  commission_base: number;
+  created_at: number;
+};
 
 export default function CommissionsReport({ onBack }: { onBack: () => void }) {
-  const { colors } = useTheme();
-  const today = new Date().toISOString().slice(0, 10);
+  const { colors } = useTheme() as any;
+  const [from, setFrom] = useState(firstOfMonthStr());
+  const [to, setTo] = useState(localDateStr());
+  const [baseCode, setBaseCode] = useState("YER");
+  const [reps, setReps] = useState<RepSummary[]>([]);
+  const [selected, setSelected] = useState<RepSummary | null>(null);
+  const [details, setDetails] = useState<RepDetailRow[]>([]);
+  const [loading, setLoading] = useState(false);
 
-  // حقول الفلترة
-  const [from, setFrom] = useState(today.slice(0, 4) + "-01-01");
-  const [to, setTo] = useState(today);
-  const [activeFrom, setActiveFrom] = useState(from);
-  const [activeTo, setActiveTo] = useState(to);
+  const detectCols = async () => {
+    const [invCols, retCols]: any[] = await Promise.all([
+      sqlite.getAllAsync("PRAGMA table_info(invoices)"),
+      sqlite.getAllAsync("PRAGMA table_info(sales_returns)"),
+    ]);
+    const invSet = new Set((invCols || []).map((c: any) => String(c.name)));
+    const retSet = new Set((retCols || []).map((c: any) => String(c.name)));
 
-  const [data, setData] = useState<any[]>([]);
-  const [baseSymbol, setBaseSymbol] = useState("ر.ي");
+    const invRepCol = invSet.has("sales_rep_id") ? "sales_rep_id" : invSet.has("rep_id") ? "rep_id" : "";
+    const retRepCol = retSet.has("sales_rep_id") ? "sales_rep_id" : retSet.has("rep_id") ? "rep_id" : "";
+    const retInvCol = retSet.has("invoice_id")
+      ? "invoice_id"
+      : retSet.has("original_invoice_id")
+      ? "original_invoice_id"
+      : "";
+    return { invRepCol, retRepCol, retInvCol };
+  };
 
-  // شاشة التفاصيل
-  const [selectedRep, setSelectedRep] = useState<any | null>(null);
-  const [repInvoices, setRepInvoices] = useState<any[]>([]);
-
-  const load = async () => {
+  const loadData = async (keepSelectedId?: string) => {
+    setLoading(true);
     try {
-      const base: any = await sqlite.getFirstAsync("SELECT symbol FROM currencies WHERE is_base = 1 LIMIT 1");
-      if (base) setBaseSymbol(base.symbol || "ر.ي");
+      if (from > to) throw new Error("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
+      const base: any = await sqlite.getFirstAsync("SELECT code, symbol FROM currencies WHERE is_base = 1 LIMIT 1");
+      const curBase = String(base?.code || "YER");
+      setBaseCode(curBase);
 
-      const fromTs = new Date(activeFrom + "T00:00:00").getTime() || 0;
-      const toTs = new Date(activeTo + "T23:59:59").getTime() || Date.now();
+      const s = dayStartMs(from);
+      const e = dayEndMs(to);
+      const { invRepCol, retRepCol, retInvCol } = await detectCols();
 
-      const rows: any = await sqlite.getAllAsync(`
-        SELECT r.id, r.code, r.name, r.commission_rate,
-               COUNT(i.id) as invoice_count,
-               SUM(COALESCE(i.total, 0) * CASE WHEN i.currency_code = (SELECT code FROM currencies WHERE is_base = 1 LIMIT 1) THEN 1 ELSE COALESCE(i.exchange_rate, 1) END) as total_sales,
-               SUM(COALESCE(i.commission_amount, 0) * CASE WHEN i.currency_code = (SELECT code FROM currencies WHERE is_base = 1 LIMIT 1) THEN 1 ELSE COALESCE(i.exchange_rate, 1) END) as total_commission
-        FROM sales_reps r
-        LEFT JOIN invoices i ON i.sales_rep_id = r.id AND i.invoice_type = 'sales' AND i.created_at BETWEEN ? AND ?
-        GROUP BY r.id
-        ORDER BY total_sales DESC
-      `, [fromTs, toTs]);
-      setData(rows || []);
-    } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+      const [repRows, invRows, retRows]: any[] = await Promise.all([
+        sqlite.getAllAsync("SELECT id, code, name, COALESCE(commission_rate, 0) commission_rate FROM sales_reps ORDER BY name"),
+        invRepCol
+          ? sqlite.getAllAsync(
+              `SELECT i.*, i.${invRepCol} AS _rep_id
+               FROM invoices i
+               WHERE i.invoice_type = 'sales'
+                 AND COALESCE(i.status, 'posted') NOT IN ('cancelled', 'draft')
+                 AND i.${invRepCol} IS NOT NULL AND i.${invRepCol} <> ''
+                 AND i.created_at >= ? AND i.created_at <= ?
+               ORDER BY i.created_at DESC`,
+              [s, e]
+            )
+          : Promise.resolve([]),
+        retRepCol
+          ? sqlite.getAllAsync(
+              `SELECT r.*, r.${retRepCol} AS _rep_id, NULL AS _inv_total, NULL AS _inv_comm
+               FROM sales_returns r
+               WHERE r.${retRepCol} IS NOT NULL AND r.${retRepCol} <> ''
+                 AND r.created_at >= ? AND r.created_at <= ?
+               ORDER BY r.created_at DESC`,
+              [s, e]
+            )
+          : retInvCol && invRepCol
+          ? sqlite.getAllAsync(
+              `SELECT r.*, i.${invRepCol} AS _rep_id, i.total AS _inv_total, i.commission_amount AS _inv_comm
+               FROM sales_returns r
+               JOIN invoices i ON i.id = r.${retInvCol}
+               WHERE i.${invRepCol} IS NOT NULL AND i.${invRepCol} <> ''
+                 AND r.created_at >= ? AND r.created_at <= ?
+               ORDER BY r.created_at DESC`,
+              [s, e]
+            )
+          : Promise.resolve([]),
+      ]);
+
+      const repById: Record<string, RepSummary> = {};
+      const detailsByRep: Record<string, RepDetailRow[]> = {};
+
+      (repRows || []).forEach((r: any) => {
+        const id = String(r.id);
+        repById[id] = {
+          id,
+          code: String(r.code || ""),
+          name: String(r.name || ""),
+          commission_rate: num(r.commission_rate),
+          invoicesCount: 0,
+          returnsCount: 0,
+          grossSales: 0,
+          returnsTotal: 0,
+          netSales: 0,
+          grossCommission: 0,
+          returnsCommission: 0,
+          netCommission: 0,
+        };
+        detailsByRep[id] = [];
+      });
+
+      (invRows || []).forEach((i: any) => {
+        const repId = String(i._rep_id || "");
+        const rep = repById[repId];
+        if (!rep) return;
+        const cur = String(i.currency_code || curBase);
+        const rate = cur === curBase ? 1 : num(i.exchange_rate, 1) || 1;
+        const total = num(i.total);
+        const baseTotal = total * rate;
+        const commOrig = num(i.commission_amount);
+        const commBase = commOrig * rate;
+
+        rep.invoicesCount += 1;
+        rep.grossSales += baseTotal;
+        rep.grossCommission += commBase;
+
+        detailsByRep[repId].push({
+          id: String(i.id),
+          kind: "invoice",
+          ref: String(i.invoice_no || ""),
+          party_name: String(i.party_name || "عميل"),
+          total,
+          currency_code: cur,
+          exchange_rate: rate,
+          base_total: baseTotal,
+          commission_orig: commOrig,
+          commission_base: commBase,
+          created_at: num(i.created_at),
+        });
+      });
+
+      (retRows || []).forEach((r: any) => {
+        const repId = String(r._rep_id || "");
+        const rep = repById[repId];
+        if (!rep) return;
+        const cur = String(r.currency_code || curBase);
+        const rate = cur === curBase ? 1 : num(r.exchange_rate, 1) || 1;
+        const total = num(r.total);
+        const baseTotal = total * rate;
+
+        // Calculate proportional commission deduction from original invoice or rep's rate
+        let commOrig = 0;
+        const invTotal = num(r._inv_total);
+        const invComm = num(r._inv_comm);
+        if (invTotal > 0 && invComm > 0) {
+          commOrig = (total / invTotal) * invComm;
+        } else {
+          commOrig = (total * rep.commission_rate) / 100;
+        }
+        const commBase = commOrig * rate;
+
+        rep.returnsCount += 1;
+        rep.returnsTotal += baseTotal;
+        rep.returnsCommission += commBase;
+
+        detailsByRep[repId].push({
+          id: String(r.id),
+          kind: "return",
+          ref: String(r.return_no || ""),
+          party_name: String(r.customer_name || "عميل"),
+          total,
+          currency_code: cur,
+          exchange_rate: rate,
+          base_total: baseTotal,
+          commission_orig: commOrig,
+          commission_base: commBase,
+          created_at: num(r.created_at),
+        });
+      });
+
+      const list = Object.values(repById).map((r) => ({
+        ...r,
+        netSales: r.grossSales - r.returnsTotal,
+        netCommission: Math.max(0, r.grossCommission - r.returnsCommission),
+      }));
+
+      setReps(list);
+
+      const activeId = keepSelectedId || selected?.id;
+      if (activeId) {
+        const found = list.find((x) => x.id === activeId) || null;
+        setSelected(found);
+        setDetails(
+          found
+            ? (detailsByRep[found.id] || []).sort((a, b) => b.created_at - a.created_at)
+            : []
+        );
+      } else {
+        setDetails([]);
+      }
+    } catch (e) {
+      Alert.alert("تعذر تحميل تقرير العمولات", String(e));
+    } finally {
+      setLoading(false);
+    }
   };
 
-  useEffect(() => { load(); }, [activeFrom, activeTo]);
+  useEffect(() => {
+    void loadData(selected?.id);
+  }, [from, to]);
 
-  const applyFilter = () => {
-    setActiveFrom(from);
-    setActiveTo(to);
+  const openRep = (rep: RepSummary) => {
+    setSelected(rep);
+    void loadData(rep.id);
   };
 
-  const clearFilter = () => {
-    const firstDay = today.slice(0, 4) + "-01-01";
-    setFrom(firstDay); setTo(today);
-    setActiveFrom(firstDay); setActiveTo(today);
-  };
+  const totals = useMemo(() => {
+    return reps.reduce(
+      (acc, r) => ({
+        grossSales: acc.grossSales + r.grossSales,
+        returnsTotal: acc.returnsTotal + r.returnsTotal,
+        netSales: acc.netSales + r.netSales,
+        netCommission: acc.netCommission + r.netCommission,
+      }),
+      { grossSales: 0, returnsTotal: 0, netSales: 0, netCommission: 0 }
+    );
+  }, [reps]);
 
-  const loadRepInvoices = async (rep: any) => {
+  const handleExportPdf = async () => {
     try {
-      const fromTs = new Date(activeFrom + "T00:00:00").getTime() || 0;
-      const toTs = new Date(activeTo + "T23:59:59").getTime() || Date.now();
+      if (!selected) {
+        const html = await buildReportPdfHtml({
+          title: "تقرير عمولات المناديب",
+          subtitle: "صافي المبيعات والعمولة المستحقة بعد خصم المرتجعات",
+          periodText: `${from} إلى ${to}`,
+          currencyText: baseCode,
+          kpis: [
+            { label: "إجمالي المبيعات", value: `${fmt(totals.grossSales)} ${baseCode}` },
+            { label: "إجمالي المرتجعات", value: `${fmt(totals.returnsTotal)} ${baseCode}`, tone: "danger" },
+            { label: "صافي المبيعات", value: `${fmt(totals.netSales)} ${baseCode}`, tone: "accent" },
+            { label: "صافي العمولات", value: `${fmt(totals.netCommission)} ${baseCode}`, tone: "success" },
+          ],
+          sections: [
+            {
+              title: "ملخص المناديب",
+              columns: [
+                { label: "الرمز", align: "center" },
+                { label: "المندوب" },
+                { label: "النسبة %", align: "center" },
+                { label: "فواتير / مرتجعات", align: "center" },
+                { label: "إجمالي البيع", align: "left" },
+                { label: "المرتجعات", align: "left" },
+                { label: "صافي المبيعات", align: "left" },
+                { label: `صافي العمولة (${baseCode})`, align: "left" },
+              ],
+              rows: reps.map((r) => [
+                r.code || "—",
+                r.name,
+                `${fmt(r.commission_rate, 1)}%`,
+                `${r.invoicesCount} / ${r.returnsCount}`,
+                fmt(r.grossSales),
+                fmt(r.returnsTotal),
+                fmt(r.netSales),
+                fmt(r.netCommission),
+              ]),
+              footerRow: ["", "الإجمالي", "", "", fmt(totals.grossSales), fmt(totals.returnsTotal), fmt(totals.netSales), fmt(totals.netCommission)],
+            },
+          ],
+        });
+        await exportPdf(html, `عمولات-المناديب-${from}-${to}.pdf`);
+        return;
+      }
 
-      const invs: any = await sqlite.getAllAsync(`
-        SELECT invoice_no, party_name, total, currency_code, exchange_rate, created_at, commission_amount
-        FROM invoices
-        WHERE sales_rep_id = ? AND invoice_type = 'sales' AND created_at BETWEEN ? AND ?
-        ORDER BY created_at DESC
-      `, [rep.id, fromTs, toTs]);
-
-      setRepInvoices(invs || []);
-      setSelectedRep(rep);
-    } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+      const html = await buildReportPdfHtml({
+        title: `كشف عمولات المندوب: ${selected.name}`,
+        subtitle: `الرمز: ${selected.code || "—"} · النسبة: ${fmt(selected.commission_rate, 1)}%`,
+        periodText: `${from} إلى ${to}`,
+        currencyText: baseCode,
+        kpis: [
+          { label: "إجمالي البيع", value: `${fmt(selected.grossSales)} ${baseCode}` },
+          { label: "المرتجعات", value: `${fmt(selected.returnsTotal)} ${baseCode}`, tone: "danger" },
+          { label: "صافي المبيعات", value: `${fmt(selected.netSales)} ${baseCode}` },
+          { label: "صافي العمولة", value: `${fmt(selected.netCommission)} ${baseCode}`, tone: "success" },
+        ],
+        sections: [
+          {
+            title: "تفاصيل الفواتير والمرتجعات",
+            columns: [
+              { label: "التاريخ", align: "center" },
+              { label: "النوع", align: "center" },
+              { label: "المرجع", align: "center" },
+              { label: "العميل" },
+              { label: "المبلغ الأصلي", align: "left" },
+              { label: "سعر الصرف", align: "center" },
+              { label: `المعادل (${baseCode})`, align: "left" },
+              { label: `العمولة (${baseCode})`, align: "left" },
+            ],
+            rows: details.map((d) => [
+              fmtDate(d.created_at),
+              d.kind === "invoice" ? "فاتورة" : "مرتجع",
+              d.ref || "—",
+              d.party_name,
+              `${d.kind === "return" ? "-" : ""}${fmt(d.total)} ${d.currency_code}`,
+              fmt(d.exchange_rate, 2),
+              `${d.kind === "return" ? "-" : ""}${fmt(d.base_total)}`,
+              `${d.kind === "return" ? "-" : ""}${fmt(d.commission_base)}`,
+            ]),
+            footerRow: ["", "الصافي", "", "", "", "", fmt(selected.netSales), fmt(selected.netCommission)],
+          },
+        ],
+      });
+      await exportPdf(html, `عمولة-${selected.name}-${from}-${to}.pdf`);
+    } catch (e) {
+      Alert.alert("تعذر التصدير", String(e));
+    }
   };
 
-  const stats = data.reduce((acc, curr) => {
-    acc.sales += Number(curr.total_sales) || 0;
-    acc.commissions += Number(curr.total_commission) || 0;
-    return acc;
-  }, { sales: 0, commissions: 0 });
+  const handleExportCsv = () => {
+    if (!selected) {
+      const content = buildCsv(
+        ["الرمز", "المندوب", "نسبة العمولة %", "عدد الفواتير", "عدد المرتجعات", "إجمالي المبيعات", "المرتجعات", "صافي المبيعات", `صافي العمولة (${baseCode})`],
+        reps.map((r) => [
+          r.code,
+          r.name,
+          r.commission_rate,
+          r.invoicesCount,
+          r.returnsCount,
+          fmt(r.grossSales),
+          fmt(r.returnsTotal),
+          fmt(r.netSales),
+          fmt(r.netCommission),
+        ])
+      );
+      void exportCsv(content, `عمولات-المناديب-${from}-${to}.csv`);
+      return;
+    }
 
-  const printRepStatement = (rep: any) => {
-    const rows = repInvoices.map(inv => `<tr>
-      <td>${inv.invoice_no}</td>
-      <td>${inv.party_name}</td>
-      <td>${new Date(inv.created_at).toLocaleDateString("ar-EG")}</td>
-      <td>${Number(inv.total).toFixed(2)} ${inv.currency_code || ""}</td>
-      <td>${Number(inv.commission_amount).toFixed(2)} ${inv.currency_code || ""}</td>
-    </tr>`).join("");
+    const content = buildCsv(
+      ["التاريخ", "النوع", "المرجع", "العميل", "المبلغ الأصلي", "العملة", "سعر الصرف", `المعادل (${baseCode})`, "العمولة بالعملة", `العمولة (${baseCode})`],
+      details.map((d) => [
+        fmtDate(d.created_at),
+        d.kind === "invoice" ? "فاتورة" : "مرتجع",
+        d.ref,
+        d.party_name,
+        d.kind === "return" ? -d.total : d.total,
+        d.currency_code,
+        d.exchange_rate,
+        d.kind === "return" ? -d.base_total : d.base_total,
+        d.kind === "return" ? -d.commission_orig : d.commission_orig,
+        d.kind === "return" ? -d.commission_base : d.commission_base,
+      ])
+    );
+    void exportCsv(content, `عمولة-${selected.name}-${from}-${to}.csv`);
+  };
 
-    const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>body{font-family:Arial;padding:24px;}table{width:100%;border-collapse:collapse;margin-top:20px;}th,td{border:1px solid #ccc;padding:8px;text-align:right;}th{background:#1E40AF;color:#fff;}.header{text-align:center;border-bottom:2px solid #F97316;padding-bottom:10px;}</style></head><body>
-      <div class="header"><h2>كشف عمولات المندوب: ${rep.name}</h2><p>الفترة: ${activeFrom} إلى ${activeTo}</p></div>
-      <h3>الرمز: ${rep.code} | النسبة: ${rep.commission_rate}%</h3>
-      <h3>إجمالي المبيعات: ${Number(rep.total_sales).toFixed(2)} ${baseSymbol} | إجمالي العمولة: ${Number(rep.total_commission).toFixed(2)} ${baseSymbol}</h3>
-      <table><thead><tr><th>رقم الفاتورة</th><th>العميل</th><th>التاريخ</th><th>المبلغ</th><th>العمولة</th></tr></thead><tbody>${rows}</tbody></table>
-    </body></html>`;
-
-    exportPdf(html, `عمولات-${rep.name}.pdf`);
+  const back = () => {
+    if (selected) {
+      setSelected(null);
+      setDetails([]);
+    } else {
+      onBack();
+    }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-
-      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={() => selectedRep ? setSelectedRep(null) : onBack()}>
-        <Text style={[styles.back, { color: colors.blue }]}>‹ {selectedRep ? "العودة للقائمة" : "العودة إلى التقارير"}</Text>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Pressable onPress={back} style={styles.backWrap}>
+        <Text style={[styles.back, { color: colors.blue }]}>
+          ‹ {selected ? "العودة إلى قائمة المناديب" : "العودة إلى التقارير"}
+        </Text>
       </Pressable>
 
-      <ReportHeader title="تقرير العمولات" subtitle="مبيعات وعمولات مناديب البيع" from={activeFrom} to={activeTo} currencySymbol={baseSymbol} />
+      <ReportHeader
+        title={selected ? `عمولات المندوب: ${selected.name}` : "تقرير عمولات المناديب"}
+        subtitle={selected ? `النسبة: ${fmt(selected.commission_rate, 1)}% · مع خصم عمولة المرتجعات` : "اضغط على أي مندوب لعرض تفاصيل فواتيره ومرتجعاته"}
+        from={from}
+        to={to}
+        currencySymbol={baseCode}
+      />
 
-      {!selectedRep ? (
+      <DateRangePicker from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
+
+      <ReportActions
+        loading={loading}
+        onRefresh={() => loadData(selected?.id)}
+        onExportPdf={handleExportPdf}
+        onExportCsv={handleExportCsv}
+      />
+
+      {!selected ? (
         <>
-          {/* شاشة القائمة الرئيسية */}
-          <View style={[styles.filterBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>من تاريخ (YYYY-MM-DD)</Text>
-            <TextInput style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]} value={from} onChangeText={setFrom} textAlign="right" />
+          <ReportSummary
+            items={[
+              { label: "إجمالي المبيعات", value: `${fmt(totals.grossSales)} ${baseCode}`, color: colors.blue },
+              { label: "المرتجعات", value: `${fmt(totals.returnsTotal)} ${baseCode}`, color: colors.danger },
+              { label: "صافي المبيعات", value: `${fmt(totals.netSales)} ${baseCode}`, color: "#F97316" },
+              { label: "صافي العمولات", value: `${fmt(totals.netCommission)} ${baseCode}`, color: colors.success },
+            ]}
+          />
 
-            <Text style={[styles.label, { color: colors.textMuted }]}>إلى تاريخ (YYYY-MM-DD)</Text>
-            <TextInput style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]} value={to} onChangeText={setTo} textAlign="right" />
-
-            <View style={{ flexDirection: "row-reverse", gap: 8, marginTop: 12 }}>
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.btnPrimary, { backgroundColor: colors.orange }]} onPress={applyFilter}>
-                <Text style={styles.btnPrimaryText}>تطبيق الفلتر</Text>
+          <Text style={[styles.section, { color: colors.text }]}>المناديب ({reps.length})</Text>
+          {reps.length === 0 ? (
+            <Text style={[styles.empty, { color: colors.textMuted }]}>لا يوجد مناديب مسجلون</Text>
+          ) : (
+            reps.map((r) => (
+              <Pressable
+                key={r.id}
+                onPress={() => openRep(r)}
+                style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <View style={styles.rowRight}>
+                  <Text style={[styles.name, { color: colors.text }]}>{r.name}</Text>
+                  <Text style={[styles.meta, { color: colors.textMuted }]}>
+                    {r.code || "—"} · نسبة {fmt(r.commission_rate, 1)}% · {r.invoicesCount} فاتورة / {r.returnsCount} مرتجع
+                  </Text>
+                  <Text style={[styles.meta, { color: colors.textMuted }]}>
+                    صافي البيع: {fmt(r.netSales)} {baseCode}
+                  </Text>
+                </View>
+                <View style={styles.rowLeft}>
+                  <Text style={[styles.amount, { color: colors.success }]}>
+                    {fmt(r.netCommission)} {baseCode}
+                  </Text>
+                  <Text style={[styles.subAmount, { color: colors.textMuted }]}>صافي العمولة</Text>
+                </View>
               </Pressable>
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.btnSecondary, { borderColor: colors.border, backgroundColor: colors.bg }]} onPress={clearFilter}>
-                <Text style={[styles.btnSecondaryText, { color: colors.text }]}>مسح</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={{ flexDirection: "row-reverse", gap: 10, marginBottom: 16 }}>
-            <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>إجمالي المبيعات</Text>
-              <Text style={[styles.statValue, { color: colors.text }]}>{stats.sales.toFixed(2)}</Text>
-            </View>
-            <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>إجمالي العمولات</Text>
-              <Text style={[styles.statValue, { color: colors.orange }]}>{stats.commissions.toFixed(2)}</Text>
-            </View>
-          </View>
-
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>التفاصيل ({data.length})</Text>
-          {data.map((rep) => (
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={rep.id} style={[styles.repCard, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => loadRepInvoices(rep)}>
-              <View style={styles.repHeader}>
-                <View style={[styles.rateBadge, { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" }]}>
-                  <Text style={[styles.rateText, { color: colors.orange }]}>{rep.commission_rate}%</Text>
-                </View>
-                <View style={{ flex: 1, alignItems: "flex-end" }}>
-                  <Text style={[styles.repName, { color: colors.text }]}>{rep.name}</Text>
-                  <Text style={[styles.repCode, { color: colors.textMuted }]}>الكود: {rep.code}</Text>
-                </View>
-              </View>
-              <View style={{ flexDirection: "row-reverse", gap: 8, marginTop: 12 }}>
-                <View style={[styles.innerStat, { backgroundColor: colors.bg }]}>
-                  <Text style={[styles.innerStatLabel, { color: colors.textMuted }]}>عدد الفواتير</Text>
-                  <Text style={[styles.innerStatValue, { color: colors.text }]}>{rep.invoice_count}</Text>
-                </View>
-                <View style={[styles.innerStat, { backgroundColor: colors.bg }]}>
-                  <Text style={[styles.innerStatLabel, { color: colors.textMuted }]}>إجمالي المبيعات</Text>
-                  <Text style={[styles.innerStatValue, { color: colors.text }]}>{Number(rep.total_sales || 0).toFixed(2)}</Text>
-                </View>
-                <View style={[styles.innerStat, { backgroundColor: colors.bg }]}>
-                  <Text style={[styles.innerStatLabel, { color: colors.textMuted }]}>العمولة</Text>
-                  <Text style={[styles.innerStatValue, { color: colors.orange }]}>{Number(rep.total_commission || 0).toFixed(2)}</Text>
-                </View>
-              </View>
-            </Pressable>
-          ))}
+            ))
+          )}
         </>
       ) : (
         <>
-          {/* شاشة التفاصيل للمندوب المحدد */}
-          <View style={[styles.repCard, { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 16 }]}>
-            <View style={styles.repHeader}>
-              <View style={[styles.rateBadge, { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" }]}>
-                <Text style={[styles.rateText, { color: colors.orange }]}>{selectedRep.commission_rate}%</Text>
-              </View>
-              <View style={{ flex: 1, alignItems: "flex-end" }}>
-                <Text style={[styles.repName, { color: colors.text }]}>{selectedRep.name}</Text>
-                <Text style={[styles.repCode, { color: colors.textMuted }]}>الكود: {selectedRep.code}</Text>
-              </View>
-            </View>
-            <View style={{ flexDirection: "row-reverse", gap: 8, marginTop: 12 }}>
-              <View style={[styles.innerStat, { backgroundColor: colors.bg }]}>
-                <Text style={[styles.innerStatLabel, { color: colors.textMuted }]}>إجمالي المبيعات</Text>
-                <Text style={[styles.innerStatValue, { color: colors.text }]}>{Number(selectedRep.total_sales || 0).toFixed(2)}</Text>
-              </View>
-              <View style={[styles.innerStat, { backgroundColor: colors.bg }]}>
-                <Text style={[styles.innerStatLabel, { color: colors.textMuted }]}>إجمالي العمولة</Text>
-                <Text style={[styles.innerStatValue, { color: colors.orange }]}>{Number(selectedRep.total_commission || 0).toFixed(2)}</Text>
-              </View>
-            </View>
-          </View>
+          <ReportSummary
+            items={[
+              { label: "إجمالي المبيعات", value: `${fmt(selected.grossSales)} ${baseCode}`, color: colors.blue },
+              { label: "المرتجعات", value: `${fmt(selected.returnsTotal)} ${baseCode}`, color: colors.danger },
+              { label: "صافي المبيعات", value: `${fmt(selected.netSales)} ${baseCode}`, color: "#F97316" },
+              { label: "صافي العمولة", value: `${fmt(selected.netCommission)} ${baseCode}`, color: colors.success },
+            ]}
+          />
 
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.btnPrimary, { backgroundColor: colors.orange, marginBottom: 20 }]} onPress={() => printRepStatement(selectedRep)}>
-            <Text style={styles.btnPrimaryText}>طباعة الكشف (PDF)</Text>
-          </Pressable>
-
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>الفواتير ({repInvoices.length})</Text>
-          {repInvoices.map((inv, i) => (
-            <View key={i} style={[styles.invoiceRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.invAmount, { color: colors.text }]}>{Number(inv.total).toFixed(2)} {inv.currency_code || ""}</Text>
-              <View style={{ flex: 1, alignItems: "flex-end" }}>
-                <Text style={[styles.invParty, { color: colors.text }]}>{inv.party_name}</Text>
-                <Text style={[styles.invMeta, { color: colors.textMuted }]}>
-                  {inv.invoice_no} · {new Date(inv.created_at).toLocaleDateString("ar-EG")} · عمولة: <Text style={{ color: colors.orange, fontWeight: "700" }}>{Number(inv.commission_amount).toFixed(2)}</Text>
-                </Text>
-              </View>
-            </View>
-          ))}
+          <Text style={[styles.section, { color: colors.text }]}>تفاصيل الحركات ({details.length})</Text>
+          {details.length === 0 ? (
+            <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد فواتير أو مرتجعات لهذا المندوب في الفترة</Text>
+          ) : (
+            details.map((d) => {
+              const isRet = d.kind === "return";
+              return (
+                <View key={`${d.kind}-${d.id}`} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <View style={styles.rowRight}>
+                    <View style={styles.titleLine}>
+                      <Text style={[styles.name, { color: colors.text }]}>{d.party_name}</Text>
+                      <View style={[styles.badge, { backgroundColor: isRet ? "#FEE2E2" : "#DBEAFE" }]}>
+                        <Text style={[styles.badgeText, { color: isRet ? "#DC2626" : "#1E40AF" }]}>
+                          {isRet ? "مرتجع" : "فاتورة"}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={[styles.meta, { color: colors.textMuted }]}>
+                      {d.ref || "—"} · {fmtDate(d.created_at)}
+                    </Text>
+                    <Text style={[styles.meta, { color: colors.textMuted }]}>
+                      المبلغ: {fmt(d.total)} {d.currency_code}
+                      {d.currency_code !== baseCode ? ` (صرف ${fmt(d.exchange_rate)} = ${fmt(d.base_total)} ${baseCode})` : ""}
+                    </Text>
+                  </View>
+                  <View style={styles.rowLeft}>
+                    <Text style={[styles.amount, { color: isRet ? colors.danger : colors.success }]}>
+                      {isRet ? "−" : "+"}{fmt(d.commission_base)} {baseCode}
+                    </Text>
+                    {d.currency_code !== baseCode ? (
+                      <Text style={[styles.subAmount, { color: colors.textMuted }]}>
+                        {fmt(d.commission_orig)} {d.currency_code}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })
+          )}
         </>
       )}
     </ScrollView>
   );
 }
+
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  backWrap: { paddingVertical: 8 },
-  back: { alignSelf: "flex-start", fontWeight: "700", textAlign: "left" },
-  filterBox: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 16 },
-  label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%", fontWeight: "700" },
-  input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },
-  btnPrimary: { padding: 12, borderRadius: 8, flex: 1, alignItems: "center", justifyContent: "center" },
-  btnPrimaryText: { color: "#fff", fontWeight: "800", fontSize: 14 },
-  btnSecondary: { padding: 12, borderRadius: 8, borderWidth: 1, flex: 1, alignItems: "center", justifyContent: "center" },
-  btnSecondaryText: { fontWeight: "800", fontSize: 14 },
-  statCard: { flex: 1, borderWidth: 1, borderRadius: 12, padding: 16, alignItems: "flex-end" },
-  statLabel: { fontSize: 12, fontWeight: "700", marginBottom: 4 },
-  statValue: { fontSize: 20, fontWeight: "800" },
-  sectionTitle: { fontSize: 15, marginTop: 8, marginBottom: 12, textAlign: "left", width: "100%", fontFamily: "CodecBold", fontWeight: "700" },
-  repCard: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 12 },
-  repHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
-  rateBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  rateText: { fontSize: 14, fontWeight: "800" },
-  repName: { fontSize: 18, fontWeight: "800", textAlign: "right" },
-  repCode: { fontSize: 12, marginTop: 2, textAlign: "right" },
-  innerStat: { flex: 1, padding: 10, borderRadius: 8, alignItems: "flex-end" },
-  innerStatLabel: { fontSize: 10, marginBottom: 4 },
-  innerStatValue: { fontSize: 14, fontWeight: "800" },
-  invoiceRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 8 },
-  invAmount: { fontSize: 16, fontWeight: "800" },
-  invParty: { fontSize: 14, fontWeight: "700", textAlign: "right" },
-  invMeta: { fontSize: 11, marginTop: 2, textAlign: "right" },
+  container: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 40 },
+  backWrap: { paddingVertical: 8, alignSelf: "flex-end" },
+  back: { fontWeight: "700", fontSize: 13 },
+  section: { fontSize: 15, fontFamily: "CodecBold", marginTop: 10, marginBottom: 8, textAlign: "right", width: "100%" },
+  empty: { textAlign: "center", fontSize: 12, paddingVertical: 16 },
+  row: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: "row-reverse",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+    gap: 10,
+  },
+  rowRight: { flex: 1, alignItems: "flex-end" },
+  rowLeft: { alignItems: "flex-start" },
+  titleLine: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
+  name: { fontWeight: "700", fontSize: 14, textAlign: "right" },
+  meta: { fontSize: 11, marginTop: 2, textAlign: "right" },
+  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+  badgeText: { fontSize: 10, fontWeight: "800" },
+  amount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
+  subAmount: { fontSize: 11, fontWeight: "600", marginTop: 2, textAlign: "left" },
 });

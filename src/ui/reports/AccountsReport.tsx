@@ -1,117 +1,387 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { sqlite } from "../../db/local";
 import ReportHeader from "./components/ReportHeader";
+import ReportSummary from "./components/ReportSummary";
+import DateRangePicker from "./components/DateRangePicker";
 import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions";
 import { useTheme } from "../ThemeContext";
+import {
+  buildCsv,
+  buildReportPdfHtml,
+  dayEndMs,
+  dayStartMs,
+  firstOfYearStr,
+  fmt,
+  localDateStr,
+  num,
+} from "./reportUtils";
+
+type AccType = "asset" | "liability" | "equity" | "revenue" | "expense";
+
+type AccountRow = {
+  code: string;
+  name: string;
+  account_type: AccType;
+  parent_code: string;
+  isParent: boolean;
+  directDebit: number;
+  directCredit: number;
+  totalDebit: number;
+  totalCredit: number;
+  balance: number;
+};
+
+const TYPE_AR: Record<AccType, string> = {
+  asset: "أصول",
+  liability: "خصوم",
+  equity: "حقوق ملكية",
+  revenue: "إيرادات",
+  expense: "مصروفات",
+};
+
+const normalizeType = (t: string): AccType => {
+  const v = String(t || "").toLowerCase();
+  if (v === "income" || v === "revenue") return "revenue";
+  if (v === "liability" || v === "liabilities") return "liability";
+  if (v === "equity") return "equity";
+  if (v === "expense" || v === "expenses") return "expense";
+  return "asset";
+};
+
+const isDebitNormal = (t: AccType) => t === "asset" || t === "expense";
 
 export default function AccountsReport({ onBack }: { onBack: () => void }) {
-  const { colors } = useTheme();
-  const [accounts, setAccounts] = useState<any[]>([]);
-  const [filter, setFilter] = useState<string>("all");
+  const { colors } = useTheme() as any;
+  const [from, setFrom] = useState(firstOfYearStr());
+  const [to, setTo] = useState(localDateStr());
+  const [usePeriod, setUsePeriod] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<"all" | AccType>("all");
+  const [search, setSearch] = useState("");
+  const [baseCode, setBaseCode] = useState("YER");
+  const [rows, setRows] = useState<AccountRow[]>([]);
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
+    setLoading(true);
     try {
-      const rows: any[] = await sqlite.getAllAsync(`
-        SELECT a.*,
-               COALESCE(SUM(jl.debit), 0) AS debit_total,
-               COALESCE(SUM(jl.credit), 0) AS credit_total
-        FROM accounts a
-        LEFT JOIN journal_lines jl ON jl.account_code = a.code
-        GROUP BY a.id
-        ORDER BY a.code ASC
-      `);
-      setAccounts((rows || []).map((a: any) => {
-        const debit = Number(a.debit_total) || 0;
-        const credit = Number(a.credit_total) || 0;
-        const debitNature = a.account_type === "asset" || a.account_type === "expense";
-        return { ...a, debit_total: debit, credit_total: credit, balance: debitNature ? debit - credit : credit - debit };
-      }));
-    } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+      if (usePeriod && from > to) throw new Error("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
+      const base: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
+      setBaseCode(String(base?.code || "YER"));
+
+      const accs: any[] = await sqlite.getAllAsync("SELECT * FROM accounts ORDER BY code");
+      const jlRows: any[] = usePeriod
+        ? await sqlite.getAllAsync(
+            `SELECT jl.account_code, COALESCE(SUM(jl.debit), 0) debit, COALESCE(SUM(jl.credit), 0) credit
+             FROM journal_lines jl
+             JOIN journal_entries je ON je.id = jl.entry_id
+             WHERE je.created_at >= ? AND je.created_at <= ?
+             GROUP BY jl.account_code`,
+            [dayStartMs(from), dayEndMs(to)]
+          )
+        : await sqlite.getAllAsync(
+            `SELECT account_code, COALESCE(SUM(debit), 0) debit, COALESCE(SUM(credit), 0) credit
+             FROM journal_lines
+             GROUP BY account_code`
+          );
+
+      const moveMap: Record<string, { d: number; c: number }> = {};
+      (jlRows || []).forEach((r) => {
+        moveMap[String(r.account_code)] = { d: num(r.debit), c: num(r.credit) };
+      });
+
+      const allCodes = (accs || []).map((a) => String(a.code));
+      const byParent = new Set<string>();
+      (accs || []).forEach((a) => {
+        if (a.parent_code) byParent.add(String(a.parent_code));
+      });
+
+      const list: AccountRow[] = (accs || []).map((a) => {
+        const code = String(a.code);
+        const type = normalizeType(a.account_type);
+        const direct = moveMap[code] || { d: 0, c: 0 };
+
+        // Roll up descendant accounts (by parent_code chain or code prefix)
+        let aggD = direct.d;
+        let aggC = direct.c;
+        let hasChild = byParent.has(code);
+
+        for (const otherCode of allCodes) {
+          if (otherCode !== code && otherCode.startsWith(code)) {
+            hasChild = true;
+            const m = moveMap[otherCode];
+            if (m) {
+              aggD += m.d;
+              aggC += m.c;
+            }
+          }
+        }
+
+        const totalDebit = hasChild ? aggD : direct.d;
+        const totalCredit = hasChild ? aggC : direct.c;
+        const balance = isDebitNormal(type) ? totalDebit - totalCredit : totalCredit - totalDebit;
+
+        return {
+          code,
+          name: String(a.name || ""),
+          account_type: type,
+          parent_code: String(a.parent_code || ""),
+          isParent: hasChild,
+          directDebit: direct.d,
+          directCredit: direct.c,
+          totalDebit,
+          totalCredit,
+          balance,
+        };
+      });
+
+      setRows(list);
+    } catch (e) {
+      Alert.alert("تعذر تحميل دليل الحسابات", String(e));
+    } finally {
+      setLoading(false);
+    }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    void load();
+  }, [usePeriod, from, to]);
 
   const filtered = useMemo(() => {
-    if (filter === "all") return accounts;
-    return accounts.filter(a => a.account_type === filter);
-  }, [accounts, filter]);
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (typeFilter !== "all" && r.account_type !== typeFilter) return false;
+      if (q && !`${r.code} ${r.name} ${TYPE_AR[r.account_type]}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rows, typeFilter, search]);
 
-  const buildHtml = () => {
-    const rows = filtered.map(a => `<tr>
-      <td>${a.code}</td>
-      <td>${a.name}</td>
-      <td>${a.account_type}</td>
-      <td>${Number(a.balance || 0).toFixed(2)}</td>
-    </tr>`).join("");
+  const categoryTotals = useMemo(() => {
+    const sums: Record<AccType, number> = { asset: 0, liability: 0, equity: 0, revenue: 0, expense: 0 };
+    // Sum direct movements only so parent/child rollup is not double-counted
+    for (const r of rows) {
+      const bal = isDebitNormal(r.account_type)
+        ? r.directDebit - r.directCredit
+        : r.directCredit - r.directDebit;
+      sums[r.account_type] += bal;
+    }
+    return sums;
+  }, [rows]);
 
-    return `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>body{font-family:Arial;padding:24px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ccc;padding:8px;text-align:right;}th{background:#1E40AF;color:#fff;}</style></head><body><h2>دليل الحسابات والأرصدة</h2><table><thead><tr><th>الرمز</th><th>الاسم</th><th>النوع</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+  const handleExportPdf = async () => {
+    try {
+      const html = await buildReportPdfHtml({
+        title: "تقرير أرصدة دليل الحسابات",
+        subtitle: usePeriod ? `خلال الفترة: ${from} إلى ${to}` : "الأرصدة التراكمية الكاملة",
+        periodText: usePeriod ? `${from} إلى ${to}` : `حتى ${localDateStr()}`,
+        currencyText: baseCode,
+        kpis: [
+          { label: "الأصول", value: `${fmt(categoryTotals.asset)} ${baseCode}` },
+          { label: "الخصوم", value: `${fmt(categoryTotals.liability)} ${baseCode}` },
+          { label: "حقوق الملكية", value: `${fmt(categoryTotals.equity)} ${baseCode}` },
+          { label: "الإيرادات", value: `${fmt(categoryTotals.revenue)} ${baseCode}`, tone: "success" },
+          { label: "المصروفات", value: `${fmt(categoryTotals.expense)} ${baseCode}`, tone: "danger" },
+        ],
+        sections: [
+          {
+            title: `الحسابات (${filtered.length})`,
+            columns: [
+              { label: "الرمز", align: "center" },
+              { label: "اسم الحساب" },
+              { label: "الفئة", align: "center" },
+              { label: "المستوى", align: "center" },
+              { label: "إجمالي المدين", align: "left" },
+              { label: "إجمالي الدائن", align: "left" },
+              { label: `الرصيد (${baseCode})`, align: "left" },
+            ],
+            rows: filtered.map((r) => [
+              r.code,
+              r.name,
+              TYPE_AR[r.account_type],
+              r.isParent ? "تجميعي" : "فرعي",
+              fmt(r.totalDebit),
+              fmt(r.totalCredit),
+              fmt(r.balance),
+            ]),
+          },
+        ],
+      });
+      await exportPdf(html, `دليل-الحسابات-${localDateStr()}.pdf`);
+    } catch (e) {
+      Alert.alert("تعذر التصدير", String(e));
+    }
   };
 
-  const typeName = (t: string) => {
-    if (t === 'asset') return 'أصول';
-    if (t === 'liability') return 'خصوم';
-    if (t === 'equity') return 'حقوق ملكية';
-    if (t === 'revenue') return 'إيرادات';
-    if (t === 'expense') return 'مصروفات';
-    return t;
+  const handleExportCsv = () => {
+    const content = buildCsv(
+      ["الرمز", "اسم الحساب", "الفئة", "المستوى", "مدين", "دائن", `الرصيد (${baseCode})`],
+      filtered.map((r) => [
+        r.code,
+        r.name,
+        TYPE_AR[r.account_type],
+        r.isParent ? "تجميعي" : "فرعي",
+        fmt(r.totalDebit),
+        fmt(r.totalCredit),
+        fmt(r.balance),
+      ])
+    );
+    void exportCsv(content, `دليل-الحسابات-${localDateStr()}.csv`);
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-
-      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={onBack}>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Pressable onPress={onBack} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
       </Pressable>
 
-      <ReportHeader title="دليل الحسابات" subtitle="شجرة الحسابات والأرصدة الحالية" from="—" to="—" currencySymbol="" />
+      <ReportHeader
+        title="تقرير أرصدة الحسابات"
+        subtitle="يشمل تجميع أرصدة الحسابات الأب والفرعية لكل الفئات الخمس"
+        from={usePeriod ? from : undefined}
+        to={usePeriod ? to : undefined}
+        currencySymbol={baseCode}
+      />
 
-      <View style={styles.filterRow}>
-        {[["all", "الكل"], ["asset", "أصول"], ["liability", "خصوم"], ["revenue", "إيرادات"], ["expense", "مصروفات"]].map(([key, label]) => (
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={key} onPress={() => setFilter(key)} style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }, filter === key && { backgroundColor: colors.blue, borderColor: colors.blue }]}>
-            <Text style={[styles.chipText, { color: colors.text }, filter === key && { color: "#FFF" }]}>{label}</Text>
+      <View style={styles.modeRow}>
+        <Pressable
+          onPress={() => setUsePeriod(false)}
+          style={[
+            styles.modeBtn,
+            { backgroundColor: !usePeriod ? colors.blue : colors.surface, borderColor: !usePeriod ? colors.blue : colors.border },
+          ]}
+        >
+          <Text style={{ color: !usePeriod ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>كامل الأرصدة</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setUsePeriod(true)}
+          style={[
+            styles.modeBtn,
+            { backgroundColor: usePeriod ? colors.blue : colors.surface, borderColor: usePeriod ? colors.blue : colors.border },
+          ]}
+        >
+          <Text style={{ color: usePeriod ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>حركة فترة محددة</Text>
+        </Pressable>
+      </View>
+
+      {usePeriod ? <DateRangePicker from={from} to={to} onFromChange={setFrom} onToChange={setTo} /> : null}
+
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder="ابحث برمز أو اسم الحساب..."
+        placeholderTextColor={colors.textMuted}
+        textAlign="right"
+        style={[styles.searchInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+      />
+
+      <View style={styles.filters}>
+        {(
+          [
+            ["all", "الكل"],
+            ["asset", "أصول"],
+            ["liability", "خصوم"],
+            ["equity", "حقوق ملكية"],
+            ["revenue", "إيرادات"],
+            ["expense", "مصروفات"],
+          ] as const
+        ).map(([k, label]) => (
+          <Pressable
+            key={k}
+            onPress={() => setTypeFilter(k)}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: typeFilter === k ? colors.blue : colors.surface,
+                borderColor: typeFilter === k ? colors.blue : colors.border,
+              },
+            ]}
+          >
+            <Text style={{ color: typeFilter === k ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>{label}</Text>
           </Pressable>
         ))}
       </View>
 
-      <ReportActions
-        onRefresh={load}
-        onExportPdf={() => exportPdf(buildHtml(), `دليل-الحسابات.pdf`)}
-        onExportCsv={() => {
-          const header = "الرمز,الاسم,النوع,الرصيد\n";
-          const body = filtered.map(a => `${a.code},${a.name},${typeName(a.account_type)},${Number(a.balance||0).toFixed(2)}`).join("\n");
-          exportCsv(header + body, `دليل-الحسابات.csv`);
-        }}
+      <ReportActions loading={loading} onRefresh={load} onExportPdf={handleExportPdf} onExportCsv={handleExportCsv} />
+
+      <ReportSummary
+        items={[
+          { label: "الأصول", value: `${fmt(categoryTotals.asset)} ${baseCode}`, color: colors.blue },
+          { label: "الخصوم", value: `${fmt(categoryTotals.liability)} ${baseCode}`, color: "#F97316" },
+          { label: "حقوق الملكية", value: `${fmt(categoryTotals.equity)} ${baseCode}`, color: colors.text },
+          { label: "الإيرادات", value: `${fmt(categoryTotals.revenue)} ${baseCode}`, color: colors.success },
+          { label: "المصروفات", value: `${fmt(categoryTotals.expense)} ${baseCode}`, color: colors.danger },
+        ]}
       />
 
-      <Text style={[styles.sectionTitle, { color: colors.blue }]}>الحسابات ({filtered.length})</Text>
-      {filtered.map((a) => (
-        <View key={a.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border, paddingRight: 12 + (a.parent_code ? (a.code.length * 5) : 0) }]}>
-          <View style={styles.rowRight}>
-            <Text style={[styles.balance, { color: Number(a.balance) > 0 ? colors.success : colors.textMuted }]}>{Number(a.balance || 0).toFixed(2)}</Text>
+      <Text style={[styles.section, { color: colors.text }]}>الحسابات ({filtered.length})</Text>
+      {filtered.length === 0 ? (
+        <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد حسابات مطابقة</Text>
+      ) : (
+        filtered.map((r) => (
+          <View
+            key={r.code}
+            style={[
+              styles.row,
+              {
+                backgroundColor: r.isParent ? (colors.isDark ? "#1E293B" : "#F8FAFC") : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={styles.rowRight}>
+              <View style={styles.titleLine}>
+                <Text style={[styles.name, { color: colors.text, fontWeight: r.isParent ? "800" : "700" }]}>
+                  {r.name}
+                </Text>
+                {r.isParent ? (
+                  <View style={[styles.badge, { backgroundColor: "#DBEAFE" }]}>
+                    <Text style={[styles.badgeText, { color: "#1E40AF" }]}>تجميعي</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={[styles.meta, { color: colors.textMuted }]}>
+                {r.code} · {TYPE_AR[r.account_type]} · مدين: {fmt(r.totalDebit)} · دائن: {fmt(r.totalCredit)}
+              </Text>
+            </View>
+            <View style={styles.rowLeft}>
+              <Text style={[styles.amount, { color: r.balance < -0.005 ? colors.danger : r.balance > 0.005 ? colors.text : colors.textMuted }]}>
+                {fmt(r.balance)} {baseCode}
+              </Text>
+            </View>
           </View>
-          <View style={styles.rowInfo}>
-            <Text style={[styles.rowName, { color: colors.text }]}>{a.code} - {a.name}</Text>
-            <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{typeName(a.account_type)}</Text>
-          </View>
-        </View>
-      ))}
+        ))
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  backWrap: { paddingVertical: 8 },
-  back: { alignSelf: "flex-start", fontWeight: "700", textAlign: "left" },
-  filterRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 12 },
-  chip: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
-  chipText: { fontSize: 12, fontWeight: "600" },
-  sectionTitle: { fontSize: 15, marginTop: 8, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  row: { borderWidth: 1, borderRadius: 10, padding: 10, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
-  rowInfo: { flex: 1, alignItems: "flex-end" },
-  rowRight: { alignItems: "flex-end", paddingLeft: 10 },
-  rowName: { fontWeight: "700", fontSize: 13, textAlign: "right", width: "100%" },
-  rowMeta: { fontSize: 10, marginTop: 2, textAlign: "right" },
-  balance: { fontWeight: "800", fontSize: 13 },
+  container: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 40 },
+  backWrap: { paddingVertical: 8, alignSelf: "flex-end" },
+  back: { fontWeight: "700", fontSize: 13 },
+  modeRow: { flexDirection: "row-reverse", gap: 8, marginBottom: 8 },
+  modeBtn: { flex: 1, borderWidth: 1, borderRadius: 10, paddingVertical: 9, alignItems: "center" },
+  searchInput: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, marginBottom: 8 },
+  filters: { flexDirection: "row-reverse", gap: 6, flexWrap: "wrap", marginBottom: 4 },
+  chip: { paddingHorizontal: 11, paddingVertical: 6, borderWidth: 1, borderRadius: 8 },
+  section: { fontSize: 15, fontFamily: "CodecBold", marginTop: 10, marginBottom: 8, textAlign: "right", width: "100%" },
+  empty: { textAlign: "center", fontSize: 12, paddingVertical: 16 },
+  row: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: "row-reverse",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+    gap: 10,
+  },
+  rowRight: { flex: 1, alignItems: "flex-end" },
+  rowLeft: { alignItems: "flex-start" },
+  titleLine: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
+  name: { fontSize: 14, textAlign: "right" },
+  meta: { fontSize: 11, marginTop: 3, textAlign: "right" },
+  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+  badgeText: { fontSize: 10, fontWeight: "800" },
+  amount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
 });

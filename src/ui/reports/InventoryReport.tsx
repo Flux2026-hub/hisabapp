@@ -1,160 +1,309 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { sqlite } from "../../db/local";
 import ReportHeader from "./components/ReportHeader";
 import ReportSummary from "./components/ReportSummary";
 import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions";
-import { useTheme } from "../ThemeContext"; // 🚀 استدعاء مركز الألوان
+import { useTheme } from "../ThemeContext";
+import { buildCsv, buildReportPdfHtml, fmt, localDateStr, num } from "./reportUtils";
 
-type Category = "all" | "raw" | "packaging" | "finished";
+type ItemRow = {
+  id: string;
+  sku: string;
+  name: string;
+  item_type: string;
+  unit: string;
+  stock_quantity: number;
+  average_cost: number;
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  raw_material: "مواد خام",
+  raw: "مواد خام",
+  production_material: "مواد إنتاج",
+  packaging: "عبوات وتغليف",
+  finished_product: "منتجات نهائية",
+  finished: "منتجات نهائية",
+  composite_product: "منتجات مركبة",
+  composite: "منتجات مركبة",
+  product: "منتجات",
+  trading: "بضاعة تجارية",
+};
+
+const labelForType = (t: string): string => TYPE_LABELS[t] || t || "أخرى";
 
 export default function InventoryReport({ onBack }: { onBack: () => void }) {
-  const { colors } = useTheme(); // 🚀 قراءة الألوان
-  const today = new Date().toISOString().slice(0, 10);
-  const [items, setItems] = useState<any[]>([]);
-  const [filter, setFilter] = useState<Category>("all");
-  const [baseSymbol, setBaseSymbol] = useState("ر.ي");
+  const { colors } = useTheme() as any;
+  const [items, setItems] = useState<ItemRow[]>([]);
+  const [baseCode, setBaseCode] = useState("YER");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "negative" | "out" | "low" | "zeroCost">("all");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
+    setLoading(true);
     try {
       const base: any = await sqlite.getFirstAsync("SELECT symbol, code FROM currencies WHERE is_base = 1 LIMIT 1");
-      if (base) setBaseSymbol(base.symbol || base.code);
-
-      const rows: any = await sqlite.getAllAsync(`SELECT id, sku, name, item_type, unit, stock_quantity, average_cost FROM items ORDER BY item_type, name`);
-      setItems(rows || []);
+      setBaseCode(String(base?.code || "YER"));
+      const rows: any[] = await sqlite.getAllAsync(
+        "SELECT id, sku, name, COALESCE(item_type,'') item_type, COALESCE(unit,'') unit, COALESCE(stock_quantity,0) stock_quantity, COALESCE(average_cost,0) average_cost FROM items ORDER BY item_type, name"
+      );
+      setItems((rows || []) as ItemRow[]);
     } catch (e) {
-      Alert.alert("تعذر التحميل", String(e));
+      Alert.alert("تعذر تحميل تقرير المخزون", String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const availableTypes = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((it) => {
+      if (it.item_type) set.add(it.item_type);
+    });
+    return Array.from(set);
+  }, [items]);
 
   const filtered = useMemo(() => {
-    if (filter === "all") return items;
-    if (filter === "raw") return items.filter((i) => i.item_type === "raw_material" || i.item_type === "production_material");
-    if (filter === "packaging") return items.filter((i) => i.item_type === "packaging");
-    if (filter === "finished") return items.filter((i) => i.item_type === "compound_finished" || i.item_type === "finished_product");
-    return items;
-  }, [items, filter]);
+    const q = search.trim().toLowerCase();
+    return items.filter((it) => {
+      const qty = num(it.stock_quantity);
+      const cost = num(it.average_cost);
+      if (typeFilter !== "all" && it.item_type !== typeFilter) return false;
+      if (statusFilter === "negative" && !(qty < 0)) return false;
+      if (statusFilter === "out" && !(qty === 0)) return false;
+      if (statusFilter === "low" && !(qty > 0 && qty < 10)) return false;
+      if (statusFilter === "zeroCost" && !(qty > 0 && cost <= 0)) return false;
+      if (q && !`${it.name} ${it.sku} ${labelForType(it.item_type)}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [items, typeFilter, statusFilter, search]);
 
   const stats = useMemo(() => {
-    let totalValue = 0;
-    let lowStock = 0;
-    let outOfStock = 0;
+    let positiveValue = 0;
+    let netValue = 0;
+    let negCount = 0;
+    let outCount = 0;
+    let lowCount = 0;
+    let zeroCostCount = 0;
+
     for (const it of filtered) {
-      const q = Number(it.stock_quantity) || 0;
-      const c = Number(it.average_cost) || 0;
-      totalValue += q * c;
-      if (q === 0) outOfStock++;
-      else if (q < 10) lowStock++;
+      const qty = num(it.stock_quantity);
+      const cost = num(it.average_cost);
+      const val = qty * cost;
+      netValue += val;
+      if (qty > 0) positiveValue += val;
+      if (qty < 0) negCount += 1;
+      else if (qty === 0) outCount += 1;
+      else if (qty < 10) lowCount += 1;
+      if (qty > 0 && cost <= 0) zeroCostCount += 1;
     }
-    return { count: filtered.length, totalValue, lowStock, outOfStock };
+    return { positiveValue, netValue, negCount, outCount, lowCount, zeroCostCount };
   }, [filtered]);
 
-  const buildHtml = () => {
-    const rows = filtered
-      .map(
-        (it) => `<tr>
-          <td>${it.sku || ""}</td>
-          <td>${it.name || ""}</td>
-          <td>${Number(it.stock_quantity || 0).toFixed(2)} ${it.unit || ""}</td>
-          <td>${Number(it.average_cost || 0).toFixed(2)}</td>
-          <td>${(Number(it.stock_quantity || 0) * Number(it.average_cost || 0)).toFixed(2)}</td>
-        </tr>`
-      )
-      .join("");
-
-    return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/>
-    <style>
-      body{font-family:Arial,Tahoma;padding:24px;color:#0F172A;direction:rtl}
-      .head{text-align:center;border-bottom:2px solid #F97316;padding-bottom:12px;margin-bottom:16px}
-      .brand{font-size:22px;font-weight:800;color:#1E40AF}
-      h1{font-size:18px;margin:12px 0}
-      table{width:100%;border-collapse:collapse;margin-top:12px}
-      th,td{border:1px solid #D6E3F8;padding:7px;text-align:right;font-size:14px}
-      th{background:#1E40AF;color:#fff}
-      .sum{margin:14px 0;padding:12px;background:#eef6ff;border-radius:8px}
-      .sum div{margin:4px 0;font-weight:700;color:#1E40AF}
-    </style></head><body>
-      <div class="head"><div class="brand">فلوكس</div><div style="font-size:14px;color:#8494B0">منتج تسليك المجاري</div></div>
-      <h1>تقرير المخزون</h1>
-      <div style="color:#526078;font-size:11px">العملة الأساسية: ${baseSymbol}</div>
-      <div class="sum">
-        <div>عدد الأصناف: ${stats.count}</div>
-        <div>قيمة المخزون (${baseSymbol}): ${stats.totalValue.toFixed(2)}</div>
-        <div>أصناف قاربت على النفاد: ${stats.lowStock}</div>
-        <div>أصناف نافذة: ${stats.outOfStock}</div>
-      </div>
-      <table>
-        <thead><tr><th>الرمز</th><th>الاسم</th><th>الرصيد</th><th>التكلفة</th><th>القيمة</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </body></html>`;
+  const statusMeta = (it: ItemRow) => {
+    const qty = num(it.stock_quantity);
+    const cost = num(it.average_cost);
+    if (qty < 0) return { label: "رصيد سالب!", bg: "#FEE2E2", fg: "#DC2626" };
+    if (qty === 0) return { label: "نافد", bg: "#F1F5F9", fg: "#475569" };
+    if (cost <= 0) return { label: "بدون تكلفة", bg: "#FFEDD5", fg: "#C2410C" };
+    if (qty < 10) return { label: "منخفض", bg: "#FEF3C7", fg: "#B45309" };
+    return { label: "متوفر", bg: "#DCFCE7", fg: "#059669" };
   };
 
-  const csvContent = useMemo(() => {
-    const header = "الرمز,الاسم,الرصيد,الوحدة,التكلفة,القيمة\n";
-    const lines = filtered
-      .map(
-        (it) =>
-          `${it.sku || ""},${it.name || ""},${Number(it.stock_quantity || 0).toFixed(2)},${it.unit || ""},${Number(it.average_cost || 0).toFixed(2)},${(Number(it.stock_quantity || 0) * Number(it.average_cost || 0)).toFixed(2)}`
-      )
-      .join("\n");
-    return header + lines;
-  }, [filtered]);
+  const handleExportPdf = async () => {
+    try {
+      const notes: string[] = [];
+      if (stats.negCount > 0) notes.push(`يوجد ${stats.negCount} صنف برصيد سالب يتطلب مراجعة الجرد.`);
+      if (stats.zeroCostCount > 0) notes.push(`يوجد ${stats.zeroCostCount} صنف متوفر بتكلفة صفرية (قد تظهر قيمة المخزون أقل من الواقع).`);
+
+      const html = await buildReportPdfHtml({
+        title: "تقرير جرد وتقييم المخزون",
+        subtitle: `عدد الأصناف: ${filtered.length} · تاريخ الجرد: ${localDateStr()}`,
+        currencyText: baseCode,
+        kpis: [
+          { label: "إجمالي قيمة المخزون (الموجب)", value: `${fmt(stats.positiveValue)} ${baseCode}`, tone: "success" },
+          { label: "عدد الأصناف", value: String(filtered.length) },
+          { label: "أصناف سالبة", value: String(stats.negCount), tone: stats.negCount > 0 ? "danger" : "default" },
+          { label: "نافد / منخفض", value: `${stats.outCount} / ${stats.lowCount}`, tone: "accent" },
+          { label: "متوفر بتكلفة صفرية", value: String(stats.zeroCostCount), tone: stats.zeroCostCount > 0 ? "danger" : "default" },
+        ],
+        sections: [
+          {
+            title: "تفاصيل الأصناف",
+            columns: [
+              { label: "الرمز", align: "center" },
+              { label: "الصنف" },
+              { label: "التصنيف", align: "center" },
+              { label: "الوحدة", align: "center" },
+              { label: "الكمية", align: "left" },
+              { label: "متوسط التكلفة", align: "left" },
+              { label: `القيمة (${baseCode})`, align: "left" },
+              { label: "الحالة", align: "center" },
+            ],
+            rows: filtered.map((it) => {
+              const qty = num(it.stock_quantity);
+              const cost = num(it.average_cost);
+              return [
+                it.sku || "—",
+                it.name,
+                labelForType(it.item_type),
+                it.unit || "—",
+                fmt(qty),
+                fmt(cost),
+                fmt(qty * cost),
+                statusMeta(it).label,
+              ];
+            }),
+            footerRow: ["", "الإجمالي", `${filtered.length} صنف`, "", "", "", fmt(stats.netValue), ""],
+          },
+        ],
+        footerNote: notes.length ? notes.join(" ") : undefined,
+      });
+      await exportPdf(html, `تقرير-المخزون-${localDateStr()}.pdf`);
+    } catch (e) {
+      Alert.alert("تعذر التصدير", String(e));
+    }
+  };
+
+  const handleExportCsv = () => {
+    const content = buildCsv(
+      ["الرمز", "اسم الصنف", "التصنيف", "الوحدة", "الكمية", "متوسط التكلفة", `القيمة (${baseCode})`, "الحالة"],
+      filtered.map((it) => {
+        const qty = num(it.stock_quantity);
+        const cost = num(it.average_cost);
+        return [it.sku, it.name, labelForType(it.item_type), it.unit, qty, cost, qty * cost, statusMeta(it).label];
+      })
+    );
+    void exportCsv(content, `تقرير-المخزون-${localDateStr()}.csv`);
+  };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-
-      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backWrap} onPress={onBack}>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Pressable onPress={onBack} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
       </Pressable>
 
-      <ReportHeader title="تقرير المخزون" subtitle="الرصيد الحالي لجميع الأصناف وقيمة المخزون" from="الحالي" to="الحالي" currencySymbol={baseSymbol} />
+      <ReportHeader
+        title="تقرير المخزون"
+        subtitle={`تقييم الأصناف وفق متوسط التكلفة المرجح · ${localDateStr()}`}
+        currencySymbol={baseCode}
+      />
 
-      <View style={styles.filterRow}>
-        {([["all", "الكل"], ["raw", "مواد خام"], ["packaging", "عبوات"], ["finished", "منتجات نهائية"]] as [Category, string][]).map(([key, label]) => (
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={key} onPress={() => setFilter(key)} style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }, filter === key && { backgroundColor: colors.blue, borderColor: colors.blue }]}>
-            <Text style={[styles.chipText, { color: colors.text }, filter === key && { color: "#FFF" }]}>{label}</Text>
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder="ابحث باسم الصنف أو الرمز..."
+        placeholderTextColor={colors.textMuted}
+        textAlign="right"
+        style={[styles.searchInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+      />
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hFilters}>
+        <Pressable
+          onPress={() => setTypeFilter("all")}
+          style={[
+            styles.chip,
+            { backgroundColor: typeFilter === "all" ? colors.blue : colors.surface, borderColor: typeFilter === "all" ? colors.blue : colors.border },
+          ]}
+        >
+          <Text style={{ color: typeFilter === "all" ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>كل التصنيفات</Text>
+        </Pressable>
+        {availableTypes.map((t) => (
+          <Pressable
+            key={t}
+            onPress={() => setTypeFilter(t)}
+            style={[
+              styles.chip,
+              { backgroundColor: typeFilter === t ? colors.blue : colors.surface, borderColor: typeFilter === t ? colors.blue : colors.border },
+            ]}
+          >
+            <Text style={{ color: typeFilter === t ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>{labelForType(t)}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <View style={styles.filters}>
+        {(
+          [
+            ["all", "الكل"],
+            ["negative", "سالب"],
+            ["out", "نافد"],
+            ["low", "منخفض"],
+            ["zeroCost", "بدون تكلفة"],
+          ] as const
+        ).map(([k, label]) => (
+          <Pressable
+            key={k}
+            onPress={() => setStatusFilter(k)}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: statusFilter === k ? "#F97316" : colors.surface,
+                borderColor: statusFilter === k ? "#F97316" : colors.border,
+              },
+            ]}
+          >
+            <Text style={{ color: statusFilter === k ? "#FFFFFF" : colors.text, fontSize: 11, fontWeight: "700" }}>{label}</Text>
           </Pressable>
         ))}
       </View>
 
-      <ReportActions
-        onRefresh={load}
-        onExportPdf={() => exportPdf(buildHtml(), `تقرير-المخزون-${new Date().toISOString().slice(0, 10)}.pdf`)}
-        onExportCsv={() => exportCsv(csvContent, `تقرير-المخزون-${new Date().toISOString().slice(0, 10)}.csv`)}
-      />
+      <ReportActions loading={loading} onRefresh={load} onExportPdf={handleExportPdf} onExportCsv={handleExportCsv} />
 
       <ReportSummary
         items={[
-          { label: "عدد الأصناف", value: String(stats.count) },
-          { label: `قيمة المخزون (${baseSymbol})`, value: stats.totalValue.toFixed(2) },
-          { label: "قاربت على النفاد", value: String(stats.lowStock), color: colors.orange },
-          { label: "نافذة", value: String(stats.outOfStock), color: colors.danger },
+          { label: "قيمة المخزون (الموجب)", value: `${fmt(stats.positiveValue)} ${baseCode}`, color: colors.success },
+          { label: "عدد الأصناف", value: String(filtered.length), color: colors.blue },
+          { label: "أصناف سالبة", value: String(stats.negCount), color: stats.negCount > 0 ? colors.danger : colors.textMuted },
+          { label: "نافد / منخفض", value: `${stats.outCount} / ${stats.lowCount}`, color: "#F97316" },
         ]}
       />
 
-      <Text style={[styles.sectionTitle, { color: colors.blue }]}>تفاصيل الأصناف</Text>
+      {stats.negCount > 0 || stats.zeroCostCount > 0 ? (
+        <View style={styles.alertBox}>
+          {stats.negCount > 0 ? (
+            <Text style={styles.alertText}>• تنبيه: يوجد {stats.negCount} صنف برصيد سالب يتطلب تسوية جردية.</Text>
+          ) : null}
+          {stats.zeroCostCount > 0 ? (
+            <Text style={styles.alertText}>• تنبيه: يوجد {stats.zeroCostCount} صنف برصيد موجب وتكلفة صفرية (غير مقيّم مالياً).</Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <Text style={[styles.section, { color: colors.text }]}>قائمة الأصناف ({filtered.length})</Text>
       {filtered.length === 0 ? (
-        <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد أصناف</Text>
+        <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد أصناف مطابقة</Text>
       ) : (
         filtered.map((it) => {
-          const q = Number(it.stock_quantity) || 0;
-          const c = Number(it.average_cost) || 0;
-          const value = q * c;
-          const qtyColor = q === 0 ? colors.danger : q < 10 ? colors.orange : colors.success;
-
+          const qty = num(it.stock_quantity);
+          const cost = num(it.average_cost);
+          const st = statusMeta(it);
           return (
             <View key={it.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.rowInfo}>
-                <Text style={[styles.rowName, { color: colors.text }]}>{it.name}</Text>
-                <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{it.sku}</Text>
-                <Text style={[styles.qty, { color: qtyColor }]}>الرصيد: {q.toFixed(2)} {it.unit}</Text>
+              <View style={styles.rowRight}>
+                <View style={styles.titleLine}>
+                  <Text style={[styles.name, { color: colors.text }]}>{it.name}</Text>
+                  <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                    <Text style={[styles.badgeText, { color: st.fg }]}>{st.label}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.meta, { color: colors.textMuted }]}>
+                  {it.sku || "—"} · {labelForType(it.item_type)} · التكلفة: {fmt(cost)}
+                </Text>
               </View>
-              <View style={styles.rowValues}>
-                <Text style={[styles.value, { color: colors.blue }]}>{value.toFixed(2)} {baseSymbol}</Text>
-                <Text style={[styles.cost, { color: colors.textMuted }]}>تكلفة: {c.toFixed(2)}</Text>
+              <View style={styles.rowLeft}>
+                <Text style={[styles.amount, { color: qty < 0 ? colors.danger : colors.text }]}>
+                  {fmt(qty)} {it.unit}
+                </Text>
+                <Text style={[styles.subAmount, { color: colors.blue }]}>
+                  {fmt(qty * cost)} {baseCode}
+                </Text>
               </View>
             </View>
           );
@@ -163,21 +312,36 @@ export default function InventoryReport({ onBack }: { onBack: () => void }) {
     </ScrollView>
   );
 }
+
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  backWrap: { paddingVertical: 8 },
-  back: { alignSelf: "flex-start", fontWeight: "700", textAlign: "left" },
-  filterRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 8 },
-  chip: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-  chipText: { fontSize: 12, fontWeight: "600" },
-  sectionTitle: { fontSize: 15, marginTop: 14, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  empty: { textAlign: "right", fontSize: 12, padding: 10 },
-  row: { borderWidth: 1, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  rowInfo: { flex: 1, alignItems: "flex-end", paddingRight: 10 },
-  rowValues: { alignItems: "flex-start", minWidth: 100 },
-  rowName: { fontWeight: "700", fontSize: 14, textAlign: "right" },
-  rowMeta: { fontSize: 11, marginTop: 2, textAlign: "right" },
-  qty: { fontSize: 13, marginTop: 4, textAlign: "right", fontWeight: "700" },
-  value: { fontWeight: "800", fontSize: 16, textAlign: "left" },
-  cost: { fontSize: 12, marginTop: 2, textAlign: "left" },
+  container: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 40 },
+  backWrap: { paddingVertical: 8, alignSelf: "flex-end" },
+  back: { fontWeight: "700", fontSize: 13 },
+  searchInput: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, marginBottom: 8 },
+  hFilters: { flexDirection: "row-reverse", gap: 6, paddingVertical: 4 },
+  filters: { flexDirection: "row-reverse", gap: 6, flexWrap: "wrap", marginTop: 6 },
+  chip: { paddingHorizontal: 11, paddingVertical: 6, borderWidth: 1, borderRadius: 8 },
+  alertBox: { backgroundColor: "#FFF7ED", borderWidth: 1, borderColor: "#FED7AA", borderRadius: 10, padding: 10, marginVertical: 6 },
+  alertText: { color: "#9A3412", fontSize: 12, fontWeight: "700", textAlign: "right", lineHeight: 19 },
+  section: { fontSize: 15, fontFamily: "CodecBold", marginTop: 10, marginBottom: 8, textAlign: "right", width: "100%" },
+  empty: { textAlign: "center", fontSize: 12, paddingVertical: 16 },
+  row: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: "row-reverse",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+    gap: 10,
+  },
+  rowRight: { flex: 1, alignItems: "flex-end" },
+  rowLeft: { alignItems: "flex-start" },
+  titleLine: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
+  name: { fontWeight: "700", fontSize: 14, textAlign: "right" },
+  meta: { fontSize: 11, marginTop: 3, textAlign: "right" },
+  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+  badgeText: { fontSize: 10, fontWeight: "800" },
+  amount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
+  subAmount: { fontSize: 11, fontWeight: "700", marginTop: 2, textAlign: "left" },
 });
