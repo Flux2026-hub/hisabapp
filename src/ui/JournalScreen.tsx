@@ -1,29 +1,89 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
 import BrandBanner from "./components/BrandBanner";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTheme } from "./ThemeContext";
+import { buildJournalHtml, printHtml, shareHtmlAsPdf } from "../utils/printDocument";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
+const localDateStr = (d: Date = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+const localDateToMs = (s: string): number => {
+  const parts = String(s || "").split("-").map(Number);
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return Date.now();
+  const [y, m, d] = parts;
+  const now = new Date();
+  if (y === now.getFullYear() && m === now.getMonth() + 1 && d === now.getDate()) {
+    return now.getTime();
+  }
+  return new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+};
+
+const fmtDate = (ts: number): string => {
+  if (!Number.isFinite(ts) || ts <= 0) return "—";
+  const d = new Date(ts);
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const fmtMoney = (v: number, decimals = 2): string => {
+  const safe = Number.isFinite(v) ? v : 0;
+  return safe.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  sales_invoice: "فاتورة مبيعات",
+  purchase_invoice: "فاتورة مشتريات",
+  sales_return: "مرتجع مبيعات",
+  purchase_return: "مرتجع مشتريات",
+  voucher: "سند قبض/صرف",
+  cashbox_transfer: "تحويل صندوق",
+  production: "أمر إنتاج",
+};
+
+type PartyKind = "none" | "cashbox" | "customer" | "supplier";
+
 type JLine = {
-  key: string; accountCode: string; accountName: string;
-  currencyCode: string; exchangeRate: number;
-  debit: number; credit: number; debitBase: number; creditBase: number;
-  partyType: string | null; partyId: string | null; partyName: string | null;
+  key: string;
+  accountCode: string;
+  accountName: string;
+  currencyCode: string;
+  exchangeRate: number;
+  debit: number;
+  credit: number;
+  debitBase: number;
+  creditBase: number;
+  partyType: string | null;
+  partyId: string | null;
+  partyName: string | null;
   lineDesc: string;
 };
 
 export default function JournalScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [cashboxes, setCashboxes] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [currencies, setCurrencies] = useState<any[]>([]);
 
   const [description, setDescription] = useState("");
-  const [dateStr, setDateStr] = useState(new Date().toISOString().slice(0, 10));
+  const [dateStr, setDateStr] = useState(localDateStr());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [currency, setCurrency] = useState<any | null>(null);
   const [exchangeRate, setExchangeRate] = useState("1");
@@ -33,12 +93,15 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   const [lines, setLines] = useState<JLine[]>([]);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null); // ✅ تتبع القيد الجاري تعديله
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyFilter, setHistoryFilter] = useState<"all" | "manual" | "auto">("all");
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editingEntryNo, setEditingEntryNo] = useState<string | null>(null);
 
   // حالة السطر الجديد
   const [pickAccount, setPickAccount] = useState<any | null>(null);
   const [accountSearch, setAccountSearch] = useState("");
-  const [pickPartyType, setPickPartyType] = useState<"none" | "customer" | "supplier">("none");
+  const [pickPartyType, setPickPartyType] = useState<PartyKind>("none");
   const [pickParty, setPickParty] = useState<any | null>(null);
   const [partySearch, setPartySearch] = useState("");
   const [pickDebit, setPickDebit] = useState("");
@@ -51,120 +114,375 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   const [showLineCurrency, setShowLineCurrency] = useState(false);
   const [lineCurrencySearch, setLineCurrencySearch] = useState("");
 
+  const baseCurrency = useMemo(
+    () => currencies.find((c: any) => c.isBase) || currencies[0] || null,
+    [currencies]
+  );
+  const baseCode = String(baseCurrency?.code || "YER");
+
+  const getCurrencyRate = (code: string): number => {
+    if (!code || code === baseCode) return 1;
+    const found = currencies.find((c: any) => String(c.code) === code);
+    const r = Number(found?.exchange_rate ?? found?.rate_to_base ?? found?.rate ?? 1);
+    return Number.isFinite(r) && r > 0 ? r : 1;
+  };
+
   useEffect(() => {
     (async () => {
       try {
-        const acc: any = await sqlite.getAllAsync("SELECT id, code, name, account_type FROM accounts ORDER BY code");
+        const [acc, boxes, cust, supp, cur]: any[] = await Promise.all([
+          sqlite.getAllAsync("SELECT id, code, name, account_type FROM accounts ORDER BY code"),
+          sqlite.getAllAsync(
+            "SELECT id, code, name, COALESCE(currency_code, 'YER') currency_code, COALESCE(account_code, '') account_code, COALESCE(cashbox_type, '') cashbox_type FROM cashboxes ORDER BY code"
+          ),
+          sqlite.getAllAsync("SELECT id, name, code, account_code FROM customers ORDER BY name"),
+          sqlite.getAllAsync("SELECT id, name, code, account_code FROM suppliers ORDER BY name"),
+          sqlite.getAllAsync("SELECT * FROM currencies ORDER BY is_base DESC, code"),
+        ]);
+
         setAccounts(acc || []);
-        const cust: any = await sqlite.getAllAsync("SELECT id, name, code, account_code FROM customers ORDER BY name");
+        setCashboxes(
+          (boxes || []).filter(
+            (b: any) => b.cashbox_type !== "group" && b.cashbox_type !== "header"
+          )
+        );
         setCustomers(cust || []);
-        const supp: any = await sqlite.getAllAsync("SELECT id, name, code, account_code FROM suppliers ORDER BY name");
         setSuppliers(supp || []);
 
-        const cur: any = await sqlite.getAllAsync("SELECT * FROM currencies ORDER BY is_base DESC, code");
-        const normalized = (cur || []).map((c: any) => ({ ...c, isBase: !!(c.is_base ?? c.isBase) }));
+        const normalized = (cur || []).map((c: any) => ({
+          ...c,
+          isBase: !!(c.is_base ?? c.isBase),
+          effectiveRate: Number(c.exchange_rate ?? c.rate_to_base ?? c.rate ?? 1) || 1,
+        }));
         setCurrencies(normalized);
-        const base = normalized.find((c: any) => c.isBase);
-        if (base) { setCurrency(base); setExchangeRate("1"); }
+        const base = normalized.find((c: any) => c.isBase) || normalized[0];
+        if (base) {
+          setCurrency(base);
+          setExchangeRate("1");
+        }
 
         await loadHistory();
-      } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+      } catch (e) {
+        Alert.alert("تعذر التحميل", String(e));
+      }
     })();
   }, []);
 
   const loadHistory = async () => {
-    const rows: any = await sqlite.getAllAsync(`SELECT id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, source_type, source_id, created_at FROM journal_entries ORDER BY created_at DESC LIMIT 5`);
+    const rows: any = await sqlite.getAllAsync(
+      `SELECT id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, source_type, source_id, created_at
+       FROM journal_entries
+       ORDER BY created_at DESC, id DESC
+       LIMIT 40`
+    );
     setHistory(rows || []);
   };
 
-  const totalDebit = useMemo(() => lines.reduce((s, l) => s + l.debit, 0), [lines]);
-  const totalCredit = useMemo(() => lines.reduce((s, l) => s + l.credit, 0), [lines]);
   const totalDebitBase = useMemo(() => lines.reduce((s, l) => s + l.debitBase, 0), [lines]);
   const totalCreditBase = useMemo(() => lines.reduce((s, l) => s + l.creditBase, 0), [lines]);
+  const diffBase = useMemo(() => totalDebitBase - totalCreditBase, [totalDebitBase, totalCreditBase]);
+  const absDiffBase = Math.abs(diffBase);
 
-  const isBalanced = Math.abs(totalDebitBase - totalCreditBase) < 0.01 && totalDebitBase > 0;
-  const balanced = isBalanced;
-  const canSave = balanced && description.trim().length > 0 && !saving && lines.length >= 2 && currency;
+  const balanced = absDiffBase < 0.01 && totalDebitBase > 0;
+  const canSave = balanced && description.trim().length > 0 && !saving && lines.length >= 2 && !!currency;
+
+  const activeLineCurrency = lineCurrency || currency || baseCurrency;
+  const activeLineRate = useMemo(() => {
+    if (lineCurrency) {
+      return lineCurrency.isBase ? 1 : Number(lineExchangeRate) || 0;
+    }
+    if (currency) {
+      return currency.isBase ? 1 : Number(exchangeRate) || 0;
+    }
+    return 1;
+  }, [lineCurrency, lineExchangeRate, currency, exchangeRate]);
 
   const filteredCurrencies = useMemo(() => {
     if (!currencySearch.trim()) return currencies;
     const q = currencySearch.toLowerCase();
-    return currencies.filter(c => String(c.name).toLowerCase().includes(q) || String(c.code).toLowerCase().includes(q));
+    return currencies.filter(
+      (c: any) => String(c.name).toLowerCase().includes(q) || String(c.code).toLowerCase().includes(q)
+    );
   }, [currencies, currencySearch]);
 
   const filteredAccounts = useMemo(() => {
     if (!accountSearch.trim()) return accounts;
     const q = accountSearch.toLowerCase();
-    return accounts.filter(a => String(a.name).toLowerCase().includes(q) || String(a.code).toLowerCase().includes(q));
+    return accounts.filter(
+      (a: any) => String(a.name).toLowerCase().includes(q) || String(a.code).toLowerCase().includes(q)
+    );
   }, [accounts, accountSearch]);
 
   const filteredParties = useMemo(() => {
-    const list = pickPartyType === "customer" ? customers : suppliers;
+    const list =
+      pickPartyType === "cashbox"
+        ? cashboxes
+        : pickPartyType === "customer"
+        ? customers
+        : suppliers;
     if (!partySearch.trim()) return list;
     const q = partySearch.toLowerCase();
-    return list.filter(p => String(p.name).toLowerCase().includes(q) || String(p.code).toLowerCase().includes(q));
-  }, [pickPartyType, customers, suppliers, partySearch]);
+    return list.filter(
+      (p: any) => String(p.name).toLowerCase().includes(q) || String(p.code || "").toLowerCase().includes(q)
+    );
+  }, [pickPartyType, cashboxes, customers, suppliers, partySearch]);
 
   const filteredLineCurrencies = useMemo(() => {
     if (!lineCurrencySearch.trim()) return currencies;
     const q = lineCurrencySearch.toLowerCase();
-    return currencies.filter(c => String(c.name).toLowerCase().includes(q) || String(c.code).toLowerCase().includes(q));
+    return currencies.filter(
+      (c: any) => String(c.name).toLowerCase().includes(q) || String(c.code).toLowerCase().includes(q)
+    );
   }, [currencies, lineCurrencySearch]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return history.filter((h: any) => {
+      const isAuto = !!(h.source_type && h.source_type !== "manual");
+      if (historyFilter === "manual" && isAuto) return false;
+      if (historyFilter === "auto" && !isAuto) return false;
+      if (q) {
+        const hay = `${h.entry_no || ""} ${h.description || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [history, historyFilter, historySearch]);
+
+  const selectCashbox = (box: any) => {
+    setPickParty(box);
+    setPartySearch(box.name);
+    setShowPartyPicker(false);
+    const boxCur = currencies.find((c: any) => String(c.code) === String(box.currency_code));
+    if (boxCur) {
+      setLineCurrency(boxCur);
+      setLineCurrencySearch(`${boxCur.name} (${boxCur.code})`);
+      setLineExchangeRate(boxCur.isBase ? "1" : String(boxCur.effectiveRate || 1));
+    }
+  };
+
+  const autoFillDiff = () => {
+    if (absDiffBase < 0.01) return;
+    if (!Number.isFinite(activeLineRate) || activeLineRate <= 0) {
+      return Alert.alert("تنبيه", "أدخل سعر صرف صحيح أكبر من الصفر أولاً");
+    }
+    const val = (absDiffBase / activeLineRate).toFixed(2);
+    if (diffBase > 0) {
+      setPickCredit(val);
+      setPickDebit("");
+    } else {
+      setPickDebit(val);
+      setPickCredit("");
+    }
+  };
 
   const addLine = () => {
     if (!currency) return Alert.alert("تنبيه", "اختر عملة القيد أولاً");
-    if (pickPartyType === "none" && !pickAccount) return Alert.alert("تنبيه", "اختر الحساب");
-    if (pickPartyType !== "none" && !pickParty) return Alert.alert("تنبيه", "اختر " + (pickPartyType === "customer" ? "العميل" : "المورد"));
+    if (pickPartyType === "none" && !pickAccount) return Alert.alert("تنبيه", "اختر الحساب من القائمة");
+    if (pickPartyType !== "none" && !pickParty) {
+      const label =
+        pickPartyType === "cashbox"
+          ? "الصندوق"
+          : pickPartyType === "customer"
+          ? "العميل"
+          : "المورد";
+      return Alert.alert("تنبيه", `اختر ${label} من القائمة`);
+    }
 
     const debit = Number(pickDebit) || 0;
     const credit = Number(pickCredit) || 0;
-    const rate = Number(exchangeRate) || 1;
 
+    if (debit < 0 || credit < 0) return Alert.alert("تنبيه", "لا يمكن إدخال قيم سالبة");
     if (debit > 0 && credit > 0) return Alert.alert("تنبيه", "أدخل قيمة في المدين أو الدائن فقط");
-    if (debit === 0 && credit === 0) return Alert.alert("تنبيه", "أدخل مبلغاً في المدين أو الدائن");
+    if (debit === 0 && credit === 0) return Alert.alert("تنبيه", "أدخل مبلغاً أكبر من الصفر");
 
-    const finalCode = pickPartyType !== "none" && pickParty
-      ? (pickParty.account_code || (pickPartyType === "customer" ? "1103" : "2101"))
-      : pickAccount.code;
-    const finalAccount = accounts.find((a) => a.code === finalCode);
-    const finalName = pickPartyType !== "none" && pickParty
-      ? (finalAccount?.name || pickParty.name)
-      : pickAccount.name;
+    const selectedCurrency = activeLineCurrency || currency;
+    const isLineBase = !!(selectedCurrency?.isBase || String(selectedCurrency?.code) === baseCode);
+    const finalRate = isLineBase ? 1 : activeLineRate;
+    if (!Number.isFinite(finalRate) || finalRate <= 0) {
+      return Alert.alert("تنبيه", "سعر الصرف يجب أن يكون أكبر من الصفر");
+    }
 
-    let finalRate = 1;
-    if (lineCurrency) { finalRate = Number(lineExchangeRate) || 1; } else if (currency) { finalRate = Number(exchangeRate) || 1; }
+    let finalCode = "";
+    let finalName = "";
 
-    const selectedCurrency = lineCurrency || currency;
-    setLines([...lines, {
-        key: newId(), accountCode: finalCode, accountName: finalName,
-        currencyCode: selectedCurrency?.code || currency.code,
+    if (pickPartyType === "cashbox" && pickParty) {
+      finalCode =
+        pickParty.account_code || (pickParty.currency_code === "SAR" ? "110102" : "110101");
+      const acc = accounts.find((a: any) => a.code === finalCode);
+      finalName = acc?.name || pickParty.name;
+    } else if (pickPartyType !== "none" && pickParty) {
+      finalCode = pickParty.account_code || (pickPartyType === "customer" ? "1103" : "2101");
+      const acc = accounts.find((a: any) => a.code === finalCode);
+      finalName = acc?.name || pickParty.name;
+    } else {
+      finalCode = pickAccount.code;
+      finalName = pickAccount.name;
+      // تنبيه إذا كان الحساب العام مشتركاً بين عدة صناديق لضمان دقة رصيد الصندوق
+      const matchingBoxes = cashboxes.filter((b: any) => b.account_code === finalCode);
+      if (matchingBoxes.length > 1) {
+        return Alert.alert(
+          "اختر الصندوق المحدد",
+          `الحساب (${finalCode}) مرتبط بعدة صناديق. اختر تبويب "صندوق" وحدد الصندوق المطلوب حتى يتحدث رصيده بدقة.`
+        );
+      }
+    }
+
+    const debitBase = Math.round(debit * finalRate * 100) / 100;
+    const creditBase = Math.round(credit * finalRate * 100) / 100;
+
+    setLines((prev) => [
+      ...prev,
+      {
+        key: newId(),
+        accountCode: finalCode,
+        accountName: finalName,
+        currencyCode: String(selectedCurrency?.code || baseCode),
         exchangeRate: finalRate,
-        debit, credit, debitBase: debit * finalRate, creditBase: credit * finalRate,
+        debit,
+        credit,
+        debitBase,
+        creditBase,
         partyType: pickPartyType === "none" ? null : pickPartyType,
-        partyId: pickParty?.id || null, partyName: pickParty?.name || null, lineDesc: lineDesc.trim()
-    }]);
+        partyId: pickParty?.id || null,
+        partyName: pickParty?.name || null,
+        lineDesc: lineDesc.trim(),
+      },
+    ]);
 
-    setPickAccount(null); setAccountSearch(""); setPickDebit(""); setPickCredit(""); setPickPartyType("none"); setPickParty(null); setPartySearch(""); setLineDesc("");
-    setLineCurrency(null); setLineExchangeRate("1"); setLineCurrencySearch(""); setShowLineCurrency(false);
-    setShowAccount(false); setShowPartyPicker(false);
+    setPickAccount(null);
+    setAccountSearch("");
+    setPickDebit("");
+    setPickCredit("");
+    setPickPartyType("none");
+    setPickParty(null);
+    setPartySearch("");
+    setLineDesc("");
+    setLineCurrency(null);
+    setLineExchangeRate("1");
+    setLineCurrencySearch("");
+    setShowLineCurrency(false);
+    setShowAccount(false);
+    setShowPartyPicker(false);
   };
 
-  const removeLine = (key: string) => setLines(lines.filter((l) => l.key !== key));
+  const removeLine = (key: string) => setLines((prev) => prev.filter((l) => l.key !== key));
 
-  // ✅ دالة تطبيق أو عكس تأثير القيد على الأرصدة
+  // تطبيق أو عكس تأثير القيد على الأرصدة (عملاء، موردين، صناديق، وحسابات)
   const applyBalances = async (linesToProcess: JLine[], multiplier: 1 | -1) => {
     for (const l of linesToProcess) {
       const baseAmount = (l.debitBase || 0) - (l.creditBase || 0);
       const foreignAmount = (l.debit || 0) - (l.credit || 0);
-      const curCol = l.currencyCode === "SAR" ? "balance_sar" : "balance_yer";
+
       if (l.partyId && l.partyType === "customer") {
-        await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) + ?, " + curCol + " = COALESCE(" + curCol + ",0) + ? WHERE id = ?", [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]);
+        if (l.currencyCode === "SAR" || l.currencyCode === "YER") {
+          const curCol = l.currencyCode === "SAR" ? "balance_sar" : "balance_yer";
+          await sqlite.runAsync(
+            `UPDATE customers SET balance = COALESCE(balance, 0) + ?, ${curCol} = COALESCE(${curCol}, 0) + ? WHERE id = ?`,
+            [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]
+          );
+        } else {
+          await sqlite.runAsync(
+            "UPDATE customers SET balance = COALESCE(balance, 0) + ? WHERE id = ?",
+            [baseAmount * multiplier, l.partyId]
+          );
+        }
       } else if (l.partyId && l.partyType === "supplier") {
-        await sqlite.runAsync("UPDATE suppliers SET balance = COALESCE(balance,0) - ?, " + curCol + " = COALESCE(" + curCol + ",0) - ? WHERE id = ?", [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]);
+        if (l.currencyCode === "SAR" || l.currencyCode === "YER") {
+          const curCol = l.currencyCode === "SAR" ? "balance_sar" : "balance_yer";
+          await sqlite.runAsync(
+            `UPDATE suppliers SET balance = COALESCE(balance, 0) - ?, ${curCol} = COALESCE(${curCol}, 0) - ? WHERE id = ?`,
+            [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]
+          );
+        } else {
+          await sqlite.runAsync(
+            "UPDATE suppliers SET balance = COALESCE(balance, 0) - ? WHERE id = ?",
+            [baseAmount * multiplier, l.partyId]
+          );
+        }
+      } else if (l.partyId && l.partyType === "cashbox") {
+        const box: any = await sqlite.getFirstAsync(
+          "SELECT id, COALESCE(currency_code, 'YER') currency_code FROM cashboxes WHERE id = ?",
+          [l.partyId]
+        );
+        if (box) {
+          const boxCur = String(box.currency_code || baseCode);
+          const boxDelta =
+            boxCur === l.currencyCode
+              ? foreignAmount
+              : boxCur === baseCode
+              ? baseAmount
+              : baseAmount / getCurrencyRate(boxCur);
+          await sqlite.runAsync(
+            "UPDATE cashboxes SET balance = COALESCE(balance, 0) + ? WHERE id = ?",
+            [boxDelta * multiplier, box.id]
+          );
+        }
+      } else if (l.accountCode) {
+        // إذا كان السطر على حساب صندوق وحيد بدون تحديد طرف، نحدّث رصيد ذلك الصندوق تلقائياً
+        const matchingBoxes: any[] = await sqlite.getAllAsync(
+          "SELECT id, COALESCE(currency_code, 'YER') currency_code FROM cashboxes WHERE account_code = ?",
+          [l.accountCode]
+        );
+        if (matchingBoxes && matchingBoxes.length === 1) {
+          const box = matchingBoxes[0];
+          const boxCur = String(box.currency_code || baseCode);
+          const boxDelta =
+            boxCur === l.currencyCode
+              ? foreignAmount
+              : boxCur === baseCode
+              ? baseAmount
+              : baseAmount / getCurrencyRate(boxCur);
+          await sqlite.runAsync(
+            "UPDATE cashboxes SET balance = COALESCE(balance, 0) + ? WHERE id = ?",
+            [boxDelta * multiplier, box.id]
+          );
+        }
       }
+
       if (l.accountCode) {
-         await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE code = ?", [baseAmount * multiplier, l.accountCode]);
+        await sqlite.runAsync(
+          "UPDATE accounts SET balance = COALESCE(balance, 0) + ? WHERE code = ?",
+          [baseAmount * multiplier, l.accountCode]
+        );
       }
+    }
+  };
+
+  const mapDbLines = (dbLines: any[], fallbackCurrency: string, fallbackRate: number): JLine[] =>
+    (dbLines || []).map((l: any) => {
+      const debitBase = Number(l.debit) || 0;
+      const creditBase = Number(l.credit) || 0;
+      const hasForeign = Number(l.foreign_debit) > 0 || Number(l.foreign_credit) > 0;
+      const debit = hasForeign ? Number(l.foreign_debit) || 0 : debitBase;
+      const credit = hasForeign ? Number(l.foreign_credit) || 0 : creditBase;
+      return {
+        key: newId(),
+        accountCode: String(l.account_code || ""),
+        accountName: String(l.account_name || ""),
+        currencyCode: String(l.currency_code || fallbackCurrency || baseCode),
+        exchangeRate: Number(l.exchange_rate) || fallbackRate || 1,
+        debit,
+        credit,
+        debitBase,
+        creditBase,
+        partyType: l.party_type || null,
+        partyId: l.party_id || null,
+        partyName: l.party_name || null,
+        lineDesc: String(l.line_desc || ""),
+      };
+    });
+
+  const resetForm = () => {
+    setDescription("");
+    setLines([]);
+    setDateStr(localDateStr());
+    setEditingEntryId(null);
+    setEditingEntryNo(null);
+    if (baseCurrency) {
+      setCurrency(baseCurrency);
+      setCurrencySearch("");
+      setExchangeRate("1");
     }
   };
 
@@ -174,170 +492,341 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
     try {
       let savedEntryNo = "";
       await sqlite.withTransactionAsync(async () => {
-      const now = Date.now();
+        const finalDate = localDateToMs(dateStr);
+        const rate = currency.isBase ? 1 : Number(exchangeRate) || 1;
+        if (!Number.isFinite(rate) || rate <= 0) {
+          throw new Error("سعر صرف عملة القيد غير صالح");
+        }
 
-      // إذا كنا نعدل قيداً سابقاً، نقوم بعكس تأثيره وحذفه أولاً
-      if (editingEntryId) {
-        const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [editingEntryId]);
-        const mappedOldLines: JLine[] = oldLines.map((l: any) => ({
-          key: newId(), accountCode: l.account_code, accountName: l.account_name,
-          currencyCode: l.currency_code || currency?.code || "YER", exchangeRate: Number(l.exchange_rate) || 1,
-          debit: Number(l.foreign_debit) || 0, credit: Number(l.foreign_credit) || 0,
-          debitBase: Number(l.debit) || 0, creditBase: Number(l.credit) || 0,
-          partyType: l.party_type, partyId: l.party_id, partyName: l.party_name, lineDesc: l.line_desc || ""
-        }));
-        await applyBalances(mappedOldLines, -1);
-        await sqlite.runAsync("DELETE FROM journal_lines WHERE entry_id = ?", [editingEntryId]);
-        await sqlite.runAsync("DELETE FROM journal_entries WHERE id = ?", [editingEntryId]);
-      }
+        if (editingEntryId) {
+          const entryRow: any = await sqlite.getFirstAsync(
+            "SELECT entry_no, source_type, currency_code, exchange_rate FROM journal_entries WHERE id = ?",
+            [editingEntryId]
+          );
+          if (!entryRow) throw new Error("القيد المطلوب تعديله غير موجود");
+          if (entryRow.source_type && entryRow.source_type !== "manual") {
+            throw new Error("لا يمكن تعديل قيد آلي؛ عدّل المستند الأصلي.");
+          }
 
-      const prefix = "JRN";
-      const last: any = await sqlite.getAllAsync(`SELECT entry_no FROM journal_entries WHERE entry_no LIKE ? ORDER BY created_at DESC LIMIT 1`, [`${prefix}-%`]);
-      let nextNum = 1;
-      if (last && last.length > 0) nextNum = parseInt(String(last[0].entry_no).replace(/\D/g, ""), 10) + 1;
-      const entryNo = `${prefix}-${String(nextNum).padStart(3, "0")}`;
-      savedEntryNo = entryNo;
-      const entryId = newId();
-      const finalDate = dateStr ? new Date(dateStr).getTime() : now;
-      const rate = Number(exchangeRate) || 1;
+          const oldLines: any = await sqlite.getAllAsync(
+            "SELECT * FROM journal_lines WHERE entry_id = ?",
+            [editingEntryId]
+          );
+          const mappedOld = mapDbLines(
+            oldLines,
+            entryRow.currency_code || baseCode,
+            Number(entryRow.exchange_rate) || 1
+          );
+          await applyBalances(mappedOld, -1);
 
-      await sqlite.runAsync(
-        `INSERT INTO journal_entries (id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [entryId, entryNo, description.trim(), totalDebitBase, totalCreditBase, currency.code, rate, finalDate]
-      );
+          await sqlite.runAsync(
+            `UPDATE journal_entries
+             SET description = ?, total_debit = ?, total_credit = ?, currency_code = ?, exchange_rate = ?, created_at = ?
+             WHERE id = ?`,
+            [description.trim(), totalDebitBase, totalCreditBase, currency.code, rate, finalDate, editingEntryId]
+          );
+          await sqlite.runAsync("DELETE FROM journal_lines WHERE entry_id = ?", [editingEntryId]);
 
-      for (const l of lines) {
-        await sqlite.runAsync(
-          `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name, line_desc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [newId(), entryId, l.accountCode, l.accountName, l.currencyCode, l.exchangeRate, l.debitBase, l.creditBase, l.debit, l.credit, l.partyType, l.partyId, l.partyName, l.lineDesc]
-        );
-      }
+          for (const l of lines) {
+            await sqlite.runAsync(
+              `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name, line_desc)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                newId(),
+                editingEntryId,
+                l.accountCode,
+                l.accountName,
+                l.currencyCode,
+                l.exchangeRate,
+                l.debitBase,
+                l.creditBase,
+                l.debit,
+                l.credit,
+                l.partyType,
+                l.partyId,
+                l.partyName,
+                l.lineDesc,
+              ]
+            );
+          }
 
-      // تطبيق التأثير الجديد
-      await applyBalances(lines, 1);
+          await applyBalances(lines, 1);
+          savedEntryNo = String(entryRow.entry_no || editingEntryNo || "");
+        } else {
+          const existingNos: any[] = await sqlite.getAllAsync(
+            "SELECT entry_no FROM journal_entries WHERE entry_no LIKE 'JRN-%'"
+          );
+          let maxNum = 0;
+          for (const r of existingNos || []) {
+            const m = String(r.entry_no || "").match(/(\d+)$/);
+            if (m) {
+              const v = parseInt(m[1], 10);
+              if (v > maxNum) maxNum = v;
+            }
+          }
+          const entryNo = `JRN-${String(maxNum + 1).padStart(3, "0")}`;
+          savedEntryNo = entryNo;
+          const entryId = newId();
 
+          await sqlite.runAsync(
+            `INSERT INTO journal_entries (id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [entryId, entryNo, description.trim(), totalDebitBase, totalCreditBase, currency.code, rate, finalDate]
+          );
+
+          for (const l of lines) {
+            await sqlite.runAsync(
+              `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name, line_desc)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                newId(),
+                entryId,
+                l.accountCode,
+                l.accountName,
+                l.currencyCode,
+                l.exchangeRate,
+                l.debitBase,
+                l.creditBase,
+                l.debit,
+                l.credit,
+                l.partyType,
+                l.partyId,
+                l.partyName,
+                l.lineDesc,
+              ]
+            );
+          }
+
+          await applyBalances(lines, 1);
+        }
       });
 
-      Alert.alert("تم الحفظ", `رقم القيد: ${savedEntryNo}`);
-      setDescription(""); setLines([]); setDateStr(new Date().toISOString().slice(0, 10)); setEditingEntryId(null);
+      Alert.alert(editingEntryId ? "تم التحديث" : "تم الحفظ", `رقم القيد: ${savedEntryNo}`);
+      resetForm();
       await loadHistory();
-    } catch (e) { Alert.alert("تعذر الحفظ", String(e)); } finally { setSaving(false); }
+    } catch (e) {
+      Alert.alert("تعذر الحفظ", String(e));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const deleteEntry = (id: string) => {
-    Alert.alert("تأكيد الحذف", "هل أنت متأكد من حذف هذا القيد؟ سيتم عكس تأثيره.", [
+    Alert.alert("تأكيد الحذف", "هل أنت متأكد من حذف هذا القيد؟ سيتم عكس أثره على جميع الأرصدة.", [
       { text: "إلغاء", style: "cancel" },
-      { text: "حذف", style: "destructive", onPress: async () => {
+      {
+        text: "حذف",
+        style: "destructive",
+        onPress: async () => {
           try {
             await sqlite.withTransactionAsync(async () => {
-            const entryRow: any = await sqlite.getFirstAsync("SELECT source_type FROM journal_entries WHERE id = ?", [id]);
-              if (entryRow?.source_type) throw new Error("لا يمكن حذف قيد آلي؛ احذف المستند الأصلي (الفاتورة أو السند).");
-              const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [id]);
-            const mappedOldLines: JLine[] = oldLines.map((l: any) => ({
-              key: newId(), accountCode: l.account_code, accountName: l.account_name,
-              currencyCode: l.currency_code || currency?.code || "YER", exchangeRate: Number(l.exchange_rate) || 1,
-              debit: Number(l.foreign_debit) || 0, credit: Number(l.foreign_credit) || 0,
-              debitBase: Number(l.debit) || 0, creditBase: Number(l.credit) || 0,
-              partyType: l.party_type, partyId: l.party_id, partyName: l.party_name, lineDesc: l.line_desc || ""
-            }));
-            await applyBalances(mappedOldLines, -1);
+              const entryRow: any = await sqlite.getFirstAsync(
+                "SELECT source_type, currency_code, exchange_rate FROM journal_entries WHERE id = ?",
+                [id]
+              );
+              if (entryRow?.source_type && entryRow.source_type !== "manual") {
+                throw new Error("لا يمكن حذف قيد آلي؛ احذف المستند الأصلي (الفاتورة أو السند).");
+              }
+              const oldLines: any = await sqlite.getAllAsync(
+                "SELECT * FROM journal_lines WHERE entry_id = ?",
+                [id]
+              );
+              const mappedOld = mapDbLines(
+                oldLines,
+                entryRow?.currency_code || baseCode,
+                Number(entryRow?.exchange_rate) || 1
+              );
+              await applyBalances(mappedOld, -1);
 
-            await sqlite.runAsync("DELETE FROM journal_lines WHERE entry_id = ?", [id]);
-            await sqlite.runAsync("DELETE FROM journal_entries WHERE id = ?", [id]);
+              await sqlite.runAsync("DELETE FROM journal_lines WHERE entry_id = ?", [id]);
+              await sqlite.runAsync("DELETE FROM journal_entries WHERE id = ?", [id]);
             });
             await loadHistory();
-            if (editingEntryId === id) {
-              setEditingEntryId(null);
-              setLines([]);
-              setDescription("");
-            }
-          } catch (e) { Alert.alert("تعذر الحذف", String(e)); }
-      }},
+            if (editingEntryId === id) resetForm();
+          } catch (e) {
+            Alert.alert("تعذر الحذف", String(e));
+          }
+        },
+      },
     ]);
   };
 
   const editEntry = async (h: any) => {
-    if (h.source_type) {
-      return Alert.alert("قيد آلي محمي", "هذا القيد ناتج تلقائياً عن مستند (فاتورة/سند/تحويل)؛ قم بتعديله من المستند الأصلي للحفاظ على تطابق الحسابات.");
+    if (h.source_type && h.source_type !== "manual") {
+      return Alert.alert(
+        "قيد آلي محمي",
+        "هذا القيد ناتج تلقائياً عن مستند (فاتورة/سند/تحويل)؛ قم بتعديله من المستند الأصلي للحفاظ على تطابق الحسابات."
+      );
     }
     try {
-      const lines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [h.id]);
-      const newLines: JLine[] = lines.map((l: any) => ({
-        key: newId(),
-        accountCode: l.account_code,
-        accountName: l.account_name,
-        currencyCode: l.currency_code || h.currency_code || currency?.code || "YER",
-        exchangeRate: Number(l.exchange_rate) || Number(h.exchange_rate) || 1,
-        debit: Number(l.foreign_debit) || Number(l.debit) || 0,
-        credit: Number(l.foreign_credit) || Number(l.credit) || 0,
-        debitBase: Number(l.debit) || 0,
-        creditBase: Number(l.credit) || 0,
-        partyType: l.party_type,
-        partyId: l.party_id,
-        partyName: l.party_name,
-        lineDesc: l.line_desc || ""
-      }));
-      setDescription(h.description);
-      setDateStr(new Date(h.created_at).toISOString().slice(0, 10));
-      const historyCurrency = currencies.find((c: any) => c.code === h.currency_code);
-      if (historyCurrency) { setCurrency(historyCurrency); setExchangeRate(String(h.exchange_rate || 1)); }
-      setLines(newLines);
-      setEditingEntryId(h.id); // حفظ معرف القيد قيد التعديل
-      Alert.alert("للتعديل", "تم تحميل القيد في النموذج. قم بتعديله واضغط حفظ.");
-    } catch (e) { Alert.alert("تعذر التعديل", String(e)); }
+      const dbLines: any = await sqlite.getAllAsync(
+        "SELECT * FROM journal_lines WHERE entry_id = ?",
+        [h.id]
+      );
+      const mapped = mapDbLines(dbLines, h.currency_code || baseCode, Number(h.exchange_rate) || 1);
+      setDescription(String(h.description || ""));
+      setDateStr(localDateStr(new Date(Number(h.created_at) || Date.now())));
+      const historyCurrency = currencies.find((c: any) => c.code === h.currency_code) || baseCurrency;
+      if (historyCurrency) {
+        setCurrency(historyCurrency);
+        setCurrencySearch("");
+        setExchangeRate(historyCurrency.isBase ? "1" : String(h.exchange_rate || historyCurrency.effectiveRate || 1));
+      }
+      setLines(mapped);
+      setEditingEntryId(h.id);
+      setEditingEntryNo(String(h.entry_no || ""));
+      Alert.alert("وضع التعديل", `تم تحميل القيد ${h.entry_no} للتعديل. عدّل السطور واضغط "تحديث القيد".`);
+    } catch (e) {
+      Alert.alert("تعذر التعديل", String(e));
+    }
+  };
+
+  const printEntry = async (h: any, mode: "print" | "pdf") => {
+    try {
+      const dbLines: any[] = await sqlite.getAllAsync(
+        "SELECT account_code, account_name, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY id",
+        [h.id]
+      );
+      const html = await buildJournalHtml({
+        entryNo: String(h.entry_no || ""),
+        createdAt: Number(h.created_at) || Date.now(),
+        description: String(h.description || ""),
+        totalDebit: Number(h.total_debit) || 0,
+        totalCredit: Number(h.total_credit) || 0,
+        lines: (dbLines || []).map((l: any) => ({
+          accountCode: String(l.account_code || ""),
+          accountName: String(l.account_name || ""),
+          debit: Number(l.debit) || 0,
+          credit: Number(l.credit) || 0,
+        })),
+      });
+      const res =
+        mode === "pdf"
+          ? await shareHtmlAsPdf(html, `قيد-${h.entry_no || "يومية"}.pdf`)
+          : await printHtml(html);
+      if (!res.success && res.error) Alert.alert("تعذر الطباعة", res.error);
+    } catch (e) {
+      Alert.alert("تعذر الطباعة", String(e));
+    }
+  };
+
+  const partyLabelAr = (pt: string | null) => {
+    if (pt === "cashbox") return "صندوق";
+    if (pt === "customer") return "عميل";
+    if (pt === "supplier") return "مورد";
+    return "";
   };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
+        <Pressable android_ripple={{ color: "rgba(0,0,0,0.08)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
         </Pressable>
 
         <BrandBanner />
-        <Text style={[styles.screenTitle, { color: colors.text }]}>قيد يومية جديد</Text>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>
+          {editingEntryId ? `تعديل القيد (${editingEntryNo || ""})` : "قيد يومية جديد"}
+        </Text>
 
         <View style={styles.headerBox}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.label, { color: colors.textMuted }]}>التاريخ</Text>
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, justifyContent: "center", height: 42 }]} onPress={() => setShowDatePicker(true)}>
-              <Text style={{ textAlign: "right", color: colors.text, fontSize: 14 }}>{dateStr}</Text>
+            <Pressable
+              android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+              style={[
+                styles.input,
+                { backgroundColor: colors.surface, borderColor: colors.border, justifyContent: "center", height: 42 },
+              ]}
+              onPress={() => setShowDatePicker(true)}
+            >
+              <Text style={{ textAlign: "right", color: colors.text, fontSize: 13, fontWeight: "700" }}>{dateStr}</Text>
             </Pressable>
             {showDatePicker && (
-              <DateTimePicker value={dateStr ? new Date(dateStr) : new Date()} mode="date" display="default" onChange={(event, selectedDate) => { setShowDatePicker(Platform.OS === 'ios'); if (selectedDate) setDateStr(selectedDate.toISOString().slice(0, 10)); }} />
+              <DateTimePicker
+                value={new Date(localDateToMs(dateStr))}
+                mode="date"
+                display="default"
+                onChange={(event, selectedDate) => {
+                  if (Platform.OS !== "ios") setShowDatePicker(false);
+                  if (event.type === "set" && selectedDate) {
+                    setDateStr(localDateStr(selectedDate));
+                  }
+                }}
+              />
             )}
           </View>
+
           <View style={{ flex: 1 }}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>العملة</Text>
+            <Text style={[styles.label, { color: colors.textMuted }]}>عملة القيد</Text>
             <TextInput
               style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
               value={currencySearch}
-              onChangeText={(text) => { setCurrencySearch(text); setShowCurrency(true); }}
+              onChangeText={(text) => {
+                setCurrencySearch(text);
+                setShowCurrency(true);
+              }}
               onFocus={() => setShowCurrency(true)}
               onBlur={() => setTimeout(() => setShowCurrency(false), 200)}
-              placeholder={currency ? currency.code : "اختر"}
+              placeholder={currency ? `${currency.code}` : "اختر"}
               placeholderTextColor={colors.textMuted}
               textAlign="right"
             />
             {showCurrency && (
-              <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
-                {filteredCurrencies.map((c) => (
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setCurrency(c); setCurrencySearch(c.name); setExchangeRate(c.isBase ? "1" : String(c.exchange_rate || 1)); setShowCurrency(false); }}>
-                    <Text style={[styles.suggestName, { color: colors.text }]}>{c.name} ({c.code})</Text>
+              <ScrollView
+                style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="always"
+              >
+                {filteredCurrencies.map((c: any) => (
+                  <Pressable
+                    key={c.id}
+                    style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
+                    onPressIn={() => {
+                      setCurrency(c);
+                      setCurrencySearch(c.code);
+                      setExchangeRate(c.isBase ? "1" : String(c.effectiveRate || 1));
+                      setShowCurrency(false);
+                    }}
+                  >
+                    <Text style={[styles.suggestName, { color: colors.text }]}>
+                      {c.name} ({c.code})
+                    </Text>
                   </Pressable>
                 ))}
               </ScrollView>
             )}
           </View>
+
           <View style={{ flex: 1 }}>
             <Text style={[styles.label, { color: colors.textMuted }]}>سعر الصرف</Text>
-            <TextInput style={[styles.input, { backgroundColor: currency?.isBase ? colors.bg : colors.surface, borderColor: colors.border, color: colors.text }]} value={exchangeRate} onChangeText={setExchangeRate} editable={!currency?.isBase} keyboardType="decimal-pad" textAlign="right" />
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: currency?.isBase ? colors.bg : colors.surface,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={exchangeRate}
+              onChangeText={setExchangeRate}
+              editable={!currency?.isBase}
+              keyboardType="decimal-pad"
+              textAlign="right"
+            />
           </View>
         </View>
 
         <Text style={[styles.label, { color: colors.textMuted }]}>البيان العام للقيد *</Text>
-        <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={description} onChangeText={setDescription} placeholder="مثال: قيد إثبات مصروفات" placeholderTextColor={colors.textMuted} textAlign="right" />
+        <TextInput
+          style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+          value={description}
+          onChangeText={setDescription}
+          placeholder="مثال: قيد إثبات مصروفات تشغيلية"
+          placeholderTextColor={colors.textMuted}
+          textAlign="right"
+        />
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>سطور القيد ({lines.length})</Text>
         <View style={[styles.tableBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -347,20 +836,48 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
             lines.map((l, index) => (
               <View key={l.key} style={[styles.tableRow, { borderBottomColor: colors.border }]}>
                 <View style={styles.rowHeader}>
-                  <Text style={[styles.rowIndex, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF", color: colors.blue }]}>{index + 1}</Text>
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => removeLine(l.key)} style={[styles.delBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#fee2e2" }]}><Text style={[styles.delText, { color: colors.isDark ? "#FCA5A5" : "#991b1b" }]}>حذف</Text></Pressable>
+                  <Text
+                    style={[
+                      styles.rowIndex,
+                      { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8", color: colors.blue },
+                    ]}
+                  >
+                    #{index + 1}
+                  </Text>
+                  <Pressable
+                    onPress={() => removeLine(l.key)}
+                    style={[styles.delBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                  >
+                    <Text style={[styles.delText, { color: colors.isDark ? "#FCA5A5" : "#991B1B" }]}>حذف</Text>
+                  </Pressable>
                 </View>
                 <View style={styles.rowBody}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.rowName, { color: colors.text }]}>{l.accountName}</Text>
                     <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{l.accountCode}</Text>
-                    {l.partyName && <Text style={[styles.rowParty, { color: colors.orange }]}>{l.partyType === 'customer' ? 'عميل: ' : 'مورد: '}{l.partyName}</Text>}
+                    {l.partyName ? (
+                      <Text style={[styles.rowParty, { color: colors.orange }]}>
+                        {partyLabelAr(l.partyType)}: {l.partyName}
+                      </Text>
+                    ) : null}
                     {l.lineDesc ? <Text style={[styles.rowDesc, { color: colors.textMuted }]}>{l.lineDesc}</Text> : null}
                   </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    {l.debit > 0 ? <Text style={[styles.rowDebit, { color: colors.blue }]}>مدين: {l.debit.toFixed(2)} {l.currencyCode}</Text> : null}
-                    {l.credit > 0 ? <Text style={[styles.rowCredit, { color: colors.danger }]}>دائن: {l.credit.toFixed(2)} {l.currencyCode}</Text> : null}
-                    {!currency?.isBase && <Text style={[styles.rowBase, { color: colors.textMuted }]}>أساسي: {(l.debitBase || l.creditBase).toFixed(2)}</Text>}
+                  <View style={{ alignItems: "flex-start" }}>
+                    {l.debit > 0 ? (
+                      <Text style={[styles.rowDebit, { color: colors.blue }]}>
+                        مدين: {fmtMoney(l.debit)} {l.currencyCode}
+                      </Text>
+                    ) : null}
+                    {l.credit > 0 ? (
+                      <Text style={[styles.rowCredit, { color: colors.danger }]}>
+                        دائن: {fmtMoney(l.credit)} {l.currencyCode}
+                      </Text>
+                    ) : null}
+                    {l.currencyCode !== baseCode ? (
+                      <Text style={[styles.rowBase, { color: colors.textMuted }]}>
+                        أساسي: {fmtMoney(l.debitBase || l.creditBase)} {baseCode}
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -370,11 +887,36 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
 
         <View style={[styles.addBox, { backgroundColor: colors.bg, borderColor: colors.border }]}>
           <Text style={[styles.addTitle, { color: colors.text }]}>إضافة سطر جديد</Text>
-          <Text style={[styles.label, { color: colors.textMuted }]}>نوع الحساب</Text>
-          <View style={{ flexDirection: "row-reverse", gap: 8, marginBottom: 8 }}>
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.typeBtn, { backgroundColor: colors.surface, borderColor: colors.border }, pickPartyType === "none" && { backgroundColor: colors.blue, borderColor: colors.blue }]} onPress={() => { setPickPartyType("none"); setPickParty(null); setPartySearch(""); }}><Text style={[styles.typeText, { color: colors.text }, pickPartyType === "none" && { color: "#fff" }]}>حساب عام</Text></Pressable>
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.typeBtn, { backgroundColor: colors.surface, borderColor: colors.border }, pickPartyType === "customer" && { backgroundColor: colors.blue, borderColor: colors.blue }]} onPress={() => { setPickPartyType("customer"); setPickParty(null); setPartySearch(""); }}><Text style={[styles.typeText, { color: colors.text }, pickPartyType === "customer" && { color: "#fff" }]}>عميل</Text></Pressable>
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.typeBtn, { backgroundColor: colors.surface, borderColor: colors.border }, pickPartyType === "supplier" && { backgroundColor: colors.blue, borderColor: colors.blue }]} onPress={() => { setPickPartyType("supplier"); setPickParty(null); setPartySearch(""); }}><Text style={[styles.typeText, { color: colors.text }, pickPartyType === "supplier" && { color: "#fff" }]}>مورد</Text></Pressable>
+          <Text style={[styles.label, { color: colors.textMuted }]}>نوع الحساب / الطرف</Text>
+          <View style={styles.typeRow}>
+            {(
+              [
+                ["none", "حساب عام"],
+                ["cashbox", "صندوق"],
+                ["customer", "عميل"],
+                ["supplier", "مورد"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <Pressable
+                key={k}
+                style={[
+                  styles.typeBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  pickPartyType === k && { backgroundColor: colors.blue, borderColor: colors.blue },
+                ]}
+                onPress={() => {
+                  setPickPartyType(k);
+                  setPickParty(null);
+                  setPartySearch("");
+                  setPickAccount(null);
+                  setAccountSearch("");
+                }}
+              >
+                <Text style={[styles.typeText, { color: colors.text }, pickPartyType === k && { color: "#FFFFFF" }]}>
+                  {lbl}
+                </Text>
+              </Pressable>
+            ))}
           </View>
 
           {pickPartyType === "none" ? (
@@ -382,17 +924,36 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
               <TextInput
                 style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                 value={accountSearch}
-                onChangeText={(text) => { setAccountSearch(text); setShowAccount(true); if (pickAccount && text !== pickAccount.name) setPickAccount(null); }}
+                onChangeText={(text) => {
+                  setAccountSearch(text);
+                  setShowAccount(true);
+                  if (pickAccount && text !== pickAccount.name) setPickAccount(null);
+                }}
                 onFocus={() => setShowAccount(true)}
                 onBlur={() => setTimeout(() => setShowAccount(false), 200)}
-                placeholder="ابحث أو اكتب اسم الحساب..."
+                placeholder="ابحث برمز أو اسم الحساب..."
                 placeholderTextColor={colors.textMuted}
                 textAlign="right"
               />
               {showAccount && (
-                <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
-                  {filteredAccounts.map((a) => (
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={a.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setPickAccount(a); setAccountSearch(a.name); setShowAccount(false); }}><Text style={[styles.suggestName, { color: colors.text }]}>{a.name}</Text><Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{a.code}</Text></Pressable>
+                <ScrollView
+                  style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="always"
+                >
+                  {filteredAccounts.map((a: any) => (
+                    <Pressable
+                      key={a.id}
+                      style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
+                      onPressIn={() => {
+                        setPickAccount(a);
+                        setAccountSearch(a.name);
+                        setShowAccount(false);
+                      }}
+                    >
+                      <Text style={[styles.suggestName, { color: colors.text }]}>{a.name}</Text>
+                      <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{a.code}</Text>
+                    </Pressable>
                   ))}
                 </ScrollView>
               )}
@@ -402,17 +963,45 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
               <TextInput
                 style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                 value={partySearch}
-                onChangeText={(text) => { setPartySearch(text); setShowPartyPicker(true); if (pickParty && text !== pickParty.name) setPickParty(null); }}
+                onChangeText={(text) => {
+                  setPartySearch(text);
+                  setShowPartyPicker(true);
+                  if (pickParty && text !== pickParty.name) setPickParty(null);
+                }}
                 onFocus={() => setShowPartyPicker(true)}
                 onBlur={() => setTimeout(() => setShowPartyPicker(false), 200)}
-                placeholder={`ابحث أو اكتب اسم ${pickPartyType === "customer" ? "العميل" : "المورد"}...`}
+                placeholder={`ابحث عن ${
+                  pickPartyType === "cashbox" ? "الصندوق" : pickPartyType === "customer" ? "العميل" : "المورد"
+                }...`}
                 placeholderTextColor={colors.textMuted}
                 textAlign="right"
               />
               {showPartyPicker && (
-                <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
-                  {filteredParties.map((p) => (
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={p.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setPickParty(p); setPartySearch(p.name); setShowPartyPicker(false); }}><Text style={[styles.suggestName, { color: colors.text }]}>{p.name}</Text><Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{p.code}</Text></Pressable>
+                <ScrollView
+                  style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="always"
+                >
+                  {filteredParties.map((p: any) => (
+                    <Pressable
+                      key={p.id}
+                      style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
+                      onPressIn={() => {
+                        if (pickPartyType === "cashbox") {
+                          selectCashbox(p);
+                        } else {
+                          setPickParty(p);
+                          setPartySearch(p.name);
+                          setShowPartyPicker(false);
+                        }
+                      }}
+                    >
+                      <Text style={[styles.suggestName, { color: colors.text }]}>{p.name}</Text>
+                      <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>
+                        {p.code || ""}
+                        {pickPartyType === "cashbox" ? ` · ${p.currency_code}` : ""}
+                      </Text>
+                    </Pressable>
                   ))}
                 </ScrollView>
               )}
@@ -420,90 +1009,314 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
           )}
 
           <Text style={[styles.label, { color: colors.textMuted }]}>بيان السطر (اختياري)</Text>
-          <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={lineDesc} onChangeText={setLineDesc} placeholder="وصف مختصر للسطر" placeholderTextColor={colors.textMuted} textAlign="right" />
+          <TextInput
+            style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+            value={lineDesc}
+            onChangeText={setLineDesc}
+            placeholder="وصف مختصر للسطر"
+            placeholderTextColor={colors.textMuted}
+            textAlign="right"
+          />
 
           <Text style={[styles.label, { color: colors.textMuted }]}>عملة السطر</Text>
           <TextInput
             style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
             value={lineCurrencySearch}
-            onChangeText={(text) => { setLineCurrencySearch(text); setShowLineCurrency(true); if (lineCurrency && text !== lineCurrency.name) setLineCurrency(null); }}
+            onChangeText={(text) => {
+              setLineCurrencySearch(text);
+              setShowLineCurrency(true);
+              if (lineCurrency && text !== `${lineCurrency.name} (${lineCurrency.code})`) setLineCurrency(null);
+            }}
             onFocus={() => setShowLineCurrency(true)}
             onBlur={() => setTimeout(() => setShowLineCurrency(false), 200)}
-            placeholder={lineCurrency ? lineCurrency.code : (currency ? currency.code : "العملة الأساسية")}
+            placeholder={`نفس عملة القيد (${currency?.code || baseCode})`}
             placeholderTextColor={colors.textMuted}
             textAlign="right"
           />
           {showLineCurrency && (
-            <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setLineCurrency(null); setLineCurrencySearch(""); setShowLineCurrency(false); }}>
-                <Text style={[styles.suggestName, { color: colors.text }]}>العملة الأساسية</Text>
+            <ScrollView
+              style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="always"
+            >
+              <Pressable
+                style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
+                onPressIn={() => {
+                  setLineCurrency(null);
+                  setLineCurrencySearch("");
+                  setLineExchangeRate("1");
+                  setShowLineCurrency(false);
+                }}
+              >
+                <Text style={[styles.suggestName, { color: colors.blue }]}>
+                  نفس عملة القيد ({currency?.code || baseCode})
+                </Text>
               </Pressable>
-              {filteredLineCurrencies.map((c) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setLineCurrency(c); setLineCurrencySearch(c.name); setLineExchangeRate(c.isBase ? "1" : String(c.exchange_rate || 1)); setShowLineCurrency(false); }}>
-                  <Text style={[styles.suggestName, { color: colors.text }]}>{c.name} ({c.code})</Text>
+              {filteredLineCurrencies.map((c: any) => (
+                <Pressable
+                  key={c.id}
+                  style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
+                  onPressIn={() => {
+                    setLineCurrency(c);
+                    setLineCurrencySearch(`${c.name} (${c.code})`);
+                    setLineExchangeRate(c.isBase ? "1" : String(c.effectiveRate || 1));
+                    setShowLineCurrency(false);
+                  }}
+                >
+                  <Text style={[styles.suggestName, { color: colors.text }]}>
+                    {c.name} ({c.code}){c.isBase ? " · أساسية" : ""}
+                  </Text>
                 </Pressable>
               ))}
             </ScrollView>
           )}
 
-          {lineCurrency && !lineCurrency.isBase && (
+          {lineCurrency && !lineCurrency.isBase ? (
             <>
-              <Text style={[styles.label, { color: colors.textMuted }]}>سعر الصرف</Text>
-              <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={lineExchangeRate} onChangeText={setLineExchangeRate} keyboardType="decimal-pad" textAlign="right" />
+              <Text style={[styles.label, { color: colors.textMuted }]}>سعر صرف السطر</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+                value={lineExchangeRate}
+                onChangeText={setLineExchangeRate}
+                keyboardType="decimal-pad"
+                textAlign="right"
+              />
             </>
-          )}
+          ) : null}
 
           <View style={styles.twoCols}>
-            <View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.textMuted }]}>مدين ({lineCurrency ? lineCurrency.code : currency?.code})</Text><TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={pickDebit} onChangeText={(t) => { setPickDebit(t); if (t) setPickCredit(""); }} placeholder="0" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" /></View>
-            <View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.textMuted }]}>دائن ({lineCurrency ? lineCurrency.code : currency?.code})</Text><TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={pickCredit} onChangeText={(t) => { setPickCredit(t); if (t) setPickDebit(""); }} placeholder="0" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" textAlign="right" /></View>
-          </View>
-
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.addBtn, { backgroundColor: colors.navy }]} onPress={addLine}><Text style={styles.addBtnText}>+ إدراج السطر في القيد</Text></Pressable>
-        </View>
-
-        <View style={[styles.balanceBox, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF", borderColor: colors.blue }]}>
-          <View style={styles.balRow}><Text style={[styles.balLabel, { color: colors.blue }]}>مجموع المدين (أساسي):</Text><Text style={[styles.balValue, { color: colors.blue }]}>{totalDebitBase.toFixed(2)} {currency?.code || "YER"}</Text></View>
-          <View style={styles.balRow}><Text style={[styles.balLabel, { color: colors.blue }]}>مجموع الدائن (أساسي):</Text><Text style={[styles.balValue, { color: colors.blue }]}>{totalCreditBase.toFixed(2)} {currency?.code || "YER"}</Text></View>
-          {(!currency?.isBase) && (
-            <View style={[styles.balRow, { borderTopWidth: 1, borderTopColor: colors.blue, marginTop: 4, paddingTop: 4 }]}>
-              <Text style={[styles.balLabel, { color: colors.blue }]}>إجمالي المدين الأصلي:</Text><Text style={[styles.balValue, { color: colors.blue }]}>{totalDebit.toFixed(2)}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: colors.textMuted }]}>
+                مدين ({activeLineCurrency?.code || baseCode})
+              </Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+                value={pickDebit}
+                onChangeText={(t) => {
+                  setPickDebit(t);
+                  if (t) setPickCredit("");
+                }}
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="decimal-pad"
+                textAlign="right"
+              />
             </View>
-          )}
-          <View style={[styles.balStatus, { backgroundColor: balanced ? (colors.isDark ? "#064E3B" : "#dcfce7") : (colors.isDark ? "#7F1D1D" : "#fee2e2") }]}>
-             <Text style={{ color: balanced ? colors.success : colors.danger, fontWeight: "700", textAlign: "center" }}>{balanced ? "✅ القيد متوازن" : "⚠️ القيد غير متوازن"}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: colors.textMuted }]}>
+                دائن ({activeLineCurrency?.code || baseCode})
+              </Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+                value={pickCredit}
+                onChangeText={(t) => {
+                  setPickCredit(t);
+                  if (t) setPickDebit("");
+                }}
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="decimal-pad"
+                textAlign="right"
+              />
+            </View>
+          </View>
+
+          {absDiffBase >= 0.01 ? (
+            <Pressable
+              style={[styles.autoFillBtn, { borderColor: colors.blue, backgroundColor: colors.surface }]}
+              onPress={autoFillDiff}
+            >
+              <Text style={[styles.autoFillText, { color: colors.blue }]}>
+                إكمال الفرق تلقائياً ({diffBase > 0 ? "دائن" : "مدين"}: {fmtMoney(absDiffBase)} {baseCode})
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            android_ripple={{ color: "rgba(0,0,0,0.1)" }}
+            style={[styles.addBtn, { backgroundColor: colors.navy }]}
+            onPress={addLine}
+          >
+            <Text style={styles.addBtnText}>+ إدراج السطر في القيد</Text>
+          </Pressable>
+        </View>
+
+        <View
+          style={[
+            styles.balanceBox,
+            { backgroundColor: colors.isDark ? "#172D45" : "#F2F5F8", borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.balRow}>
+            <Text style={[styles.balLabel, { color: colors.text }]}>مجموع المدين (الأساسي):</Text>
+            <Text style={[styles.balValue, { color: colors.blue }]}>
+              {fmtMoney(totalDebitBase)} {baseCode}
+            </Text>
+          </View>
+          <View style={styles.balRow}>
+            <Text style={[styles.balLabel, { color: colors.text }]}>مجموع الدائن (الأساسي):</Text>
+            <Text style={[styles.balValue, { color: colors.blue }]}>
+              {fmtMoney(totalCreditBase)} {baseCode}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.balStatus,
+              {
+                backgroundColor: balanced
+                  ? colors.isDark
+                    ? "#064E3B"
+                    : "#DCFCE7"
+                  : colors.isDark
+                  ? "#7F1D1D"
+                  : "#FEE2E2",
+              },
+            ]}
+          >
+            <Text style={{ color: balanced ? colors.success : colors.danger, fontWeight: "800", textAlign: "center", fontSize: 13 }}>
+              {balanced
+                ? "القيد متوازن وجاهز للحفظ"
+                : totalDebitBase === 0 && totalCreditBase === 0
+                ? "أضف سطرين متوازنين على الأقل"
+                : `القيد غير متوازن — الفرق: ${fmtMoney(absDiffBase)} ${baseCode} (${diffBase > 0 ? "نقص في الدائن" : "نقص في المدين"})`}
+            </Text>
           </View>
         </View>
 
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.primary, { backgroundColor: colors.orange }, (!canSave || saving) && styles.disabled]} onPress={save} disabled={!canSave || saving}>
-          <Text style={styles.primaryText}>{saving ? "جارٍ الحفظ..." : (editingEntryId ? "تحديث القيد" : "حفظ القيد نهائياً")}</Text>
+        <Pressable
+          android_ripple={{ color: "rgba(0,0,0,0.1)" }}
+          style={[styles.primary, { backgroundColor: colors.orange }, (!canSave || saving) && styles.disabled]}
+          onPress={save}
+          disabled={!canSave || saving}
+        >
+          <Text style={styles.primaryText}>
+            {saving ? "جارٍ الحفظ..." : editingEntryId ? "تحديث القيد" : "حفظ القيد نهائياً"}
+          </Text>
         </Pressable>
 
-        {editingEntryId && (
-          <Pressable style={[styles.cancelEditBtn, { borderColor: colors.border }]} onPress={() => { setEditingEntryId(null); setLines([]); setDescription(""); setDateStr(new Date().toISOString().slice(0, 10)); }}>
+        {editingEntryId ? (
+          <Pressable style={[styles.cancelEditBtn, { borderColor: colors.border }]} onPress={resetForm}>
             <Text style={{ color: colors.text, textAlign: "center", fontWeight: "700" }}>إلغاء التعديل</Text>
           </Pressable>
-        )}
+        ) : null}
 
-        {history.length > 0 && (
-          <>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>آخر القيود</Text>
-            <View style={styles.list}>
-              {history.map((h) => (
-                <View key={h.id} style={[styles.histRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.histActions}>
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => editEntry(h)} style={[styles.iconBtn, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={{ fontSize: 14 }}>✏️</Text></Pressable>
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => deleteEntry(h.id)} style={[styles.iconBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}><Text style={{ fontSize: 14 }}>🗑️</Text></Pressable>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>سجل القيود ({filteredHistory.length})</Text>
+
+        <TextInput
+          style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text, marginBottom: 8 }]}
+          value={historySearch}
+          onChangeText={setHistorySearch}
+          placeholder="ابحث برقم القيد أو البيان..."
+          placeholderTextColor={colors.textMuted}
+          textAlign="right"
+        />
+
+        <View style={styles.filterRow}>
+          {(
+            [
+              ["all", "الكل"],
+              ["manual", "يدوي فقط"],
+              ["auto", "قيود آلية"],
+            ] as const
+          ).map(([k, lbl]) => (
+            <Pressable
+              key={k}
+              onPress={() => setHistoryFilter(k)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: historyFilter === k ? colors.blue : colors.surface,
+                  borderColor: historyFilter === k ? colors.blue : colors.border,
+                },
+              ]}
+            >
+              <Text style={{ color: historyFilter === k ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>
+                {lbl}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {filteredHistory.length === 0 ? (
+          <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد قيود مطابقة</Text>
+        ) : (
+          <View style={styles.list}>
+            {filteredHistory.map((h: any) => {
+              const isAuto = !!(h.source_type && h.source_type !== "manual");
+              const srcLabel = isAuto ? SOURCE_LABELS[String(h.source_type)] || "قيد آلي" : "يدوي";
+              return (
+                <View key={h.id} style={[styles.histCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <View style={styles.histTop}>
+                    <View style={{ flex: 1, alignItems: "flex-end" }}>
+                      <View style={styles.histTitleLine}>
+                        <Text style={[styles.histName, { color: colors.text }]}>{h.description}</Text>
+                        <View
+                          style={[
+                            styles.srcBadge,
+                            {
+                              backgroundColor: isAuto
+                                ? colors.isDark
+                                  ? "#1E3A5F"
+                                  : "#F2F5F8"
+                                : colors.isDark
+                                ? "#7C2D12"
+                                : "#FFF7ED",
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.srcBadgeText,
+                              { color: isAuto ? colors.blue : colors.orange },
+                            ]}
+                          >
+                            {srcLabel}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.histMeta, { color: colors.textMuted }]}>
+                        {h.entry_no} · {fmtDate(Number(h.created_at))}
+                      </Text>
+                    </View>
+                    <Text style={[styles.histAmount, { color: colors.blue }]}>
+                      {fmtMoney(Number(h.total_debit) || 0)} {baseCode}
+                    </Text>
                   </View>
-                  <View style={styles.histInfo}>
-                    <Text style={[styles.histName, { color: colors.text }]}>{h.description}</Text>
-                    <Text style={[styles.histMeta, { color: colors.blue }]}>{h.entry_no}</Text>
-                    <Text style={[styles.histDate, { color: colors.textMuted }]}>{new Date(h.created_at).toLocaleString("ar-EG")}</Text>
+
+                  <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
+                    <Pressable
+                      onPress={() => printEntry(h, "pdf")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                    >
+                      <Text style={[styles.actBtnText, { color: colors.blue }]}>PDF</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => printEntry(h, "print")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                    >
+                      <Text style={[styles.actBtnText, { color: colors.text }]}>طباعة</Text>
+                    </Pressable>
+                    {!isAuto ? (
+                      <>
+                        <Pressable
+                          onPress={() => editEntry(h)}
+                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF" }]}
+                        >
+                          <Text style={[styles.actBtnText, { color: colors.blue }]}>تعديل</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => deleteEntry(h.id)}
+                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                        >
+                          <Text style={[styles.actBtnText, { color: colors.isDark ? "#FCA5A5" : "#DC2626" }]}>حذف</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
                   </View>
-                  <Text style={[styles.histAmount, { color: colors.blue }]}>{Number(h.total_debit).toFixed(2)}</Text>
                 </View>
-              ))}
-            </View>
-          </>
+              );
+            })}
+          </View>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -511,57 +1324,70 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
-  back: { alignSelf: "flex-start", paddingVertical: 10, marginBottom: 8 },
-  backText: { fontWeight: "700", textAlign: "left" },
-  screenTitle: { fontSize: 22, marginBottom: 12, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  headerBox: { flexDirection: "row-reverse", gap: 8, marginBottom: 16 },
-  label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 14, paddingBottom: 44 },
+  back: { alignSelf: "flex-end", paddingVertical: 8, marginBottom: 4 },
+  backText: { fontWeight: "700", fontSize: 13, textAlign: "right" },
+  screenTitle: { fontSize: 20, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "CodecBold" },
+  headerBox: { flexDirection: "row-reverse", gap: 8, marginBottom: 12 },
+  label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%", fontWeight: "600" },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },
-  sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
-  tableBox: { borderWidth: 1, borderRadius: 12, overflow: "hidden" },
-  empty: { textAlign: "center", fontSize: 13, padding: 20 },
-  tableRow: { borderBottomWidth: 1, padding: 12 },
-  rowHeader: { flexDirection: "row-reverse", justifyContent: "space-between", marginBottom: 6 },
-  rowIndex: { fontSize: 12, fontWeight: "700", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
-  delBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "right", width: "100%", fontFamily: "CodecBold" },
+  tableBox: { borderWidth: 1, borderRadius: 10, overflow: "hidden" },
+  empty: { textAlign: "center", fontSize: 13, padding: 18 },
+  tableRow: { borderBottomWidth: 1, padding: 11 },
+  rowHeader: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
+  rowIndex: { fontSize: 11, fontWeight: "800", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 5 },
+  delBtn: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 6 },
   delText: { fontSize: 11, fontWeight: "700" },
-  rowBody: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "flex-end" },
+  rowBody: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", gap: 10 },
   rowName: { fontWeight: "700", fontSize: 14, textAlign: "right", width: "100%" },
-  rowMeta: { fontSize: 12, marginTop: 2, textAlign: "right" },
+  rowMeta: { fontSize: 11, marginTop: 2, textAlign: "right" },
   rowParty: { fontSize: 12, fontWeight: "700", marginTop: 2, textAlign: "right" },
-  rowDesc: { fontSize: 11, marginTop: 2, textAlign: "right", fontStyle: "italic" },
-  rowDebit: { fontSize: 14, fontWeight: "800" },
-  rowCredit: { fontSize: 14, fontWeight: "800" },
-  rowBase: { fontSize: 11, marginTop: 4, fontWeight: "600" },
-  addBox: { borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 16 },
-  addTitle: { fontSize: 15, fontWeight: "800", textAlign: "right", marginBottom: 8 },
-  typeBtn: { flex: 1, paddingVertical: 10, borderRadius: 8, borderWidth: 1, alignItems: "center" },
-  typeText: { fontWeight: "700", fontSize: 13 },
+  rowDesc: { fontSize: 11, marginTop: 2, textAlign: "right" },
+  rowDebit: { fontSize: 13, fontWeight: "800", textAlign: "left" },
+  rowCredit: { fontSize: 13, fontWeight: "800", textAlign: "left" },
+  rowBase: { fontSize: 11, marginTop: 3, fontWeight: "600", textAlign: "left" },
+  addBox: { borderWidth: 1, borderRadius: 10, padding: 12, marginTop: 14 },
+  addTitle: { fontSize: 15, fontWeight: "800", textAlign: "right", marginBottom: 4 },
+  typeRow: { flexDirection: "row-reverse", gap: 6, marginBottom: 8 },
+  typeBtn: { flex: 1, paddingVertical: 9, borderRadius: 8, borderWidth: 1, alignItems: "center" },
+  typeText: { fontWeight: "700", fontSize: 12 },
   twoCols: { flexDirection: "row-reverse", gap: 8 },
-  suggestBox: { marginTop: 4, borderWidth: 1, borderRadius: 8, overflow: "hidden", maxHeight: 200 },
+  suggestBox: { marginTop: 4, borderWidth: 1, borderRadius: 8, overflow: "hidden", maxHeight: 190 },
   suggestItem: { padding: 10, borderBottomWidth: 1 },
   suggestName: { fontWeight: "700", textAlign: "right", fontSize: 13 },
   suggestMeta: { fontSize: 11, textAlign: "right", marginTop: 2 },
-  addBtn: { padding: 12, borderRadius: 8, marginTop: 12, alignItems: "center" },
-  addBtnText: { color: "#fff", fontWeight: "700", fontSize: 14 },
-  balanceBox: { padding: 12, borderRadius: 10, marginTop: 16, borderWidth: 1 },
+  autoFillBtn: { borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, marginTop: 10, alignItems: "center" },
+  autoFillText: { fontSize: 12, fontWeight: "800" },
+  addBtn: { padding: 12, borderRadius: 8, marginTop: 10, alignItems: "center" },
+  addBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
+  balanceBox: { padding: 12, borderRadius: 10, marginTop: 14, borderWidth: 1 },
   balRow: { flexDirection: "row-reverse", justifyContent: "space-between", marginBottom: 4 },
-  balLabel: { fontWeight: "600", fontSize: 14 },
-  balValue: { fontWeight: "800", fontSize: 15 },
+  balLabel: { fontWeight: "700", fontSize: 13 },
+  balValue: { fontWeight: "800", fontSize: 14 },
   balStatus: { marginTop: 8, padding: 8, borderRadius: 6 },
-  primary: { padding: 14, borderRadius: 10, marginTop: 16 },
-  primaryText: { color: "#fff", fontWeight: "800", fontSize: 16, textAlign: "center" },
+  primary: { padding: 14, borderRadius: 10, marginTop: 14 },
+  primaryText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15, textAlign: "center" },
   disabled: { opacity: 0.5 },
-  cancelEditBtn: { borderWidth: 1, padding: 13, borderRadius: 10, marginTop: 8 },
-  list: { gap: 8, marginTop: 4 },
-  histRow: { borderWidth: 1, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  histInfo: { flex: 1, alignItems: "flex-end", paddingRight: 10 },
-  histRight: { alignItems: "flex-start" },
+  cancelEditBtn: { borderWidth: 1, padding: 12, borderRadius: 10, marginTop: 8 },
+  filterRow: { flexDirection: "row-reverse", gap: 6, marginBottom: 10 },
+  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderRadius: 8 },
+  list: { gap: 8 },
+  histCard: { borderWidth: 1, borderRadius: 10, padding: 11, marginBottom: 2 },
+  histTop: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "flex-start", gap: 10 },
+  histTitleLine: { flexDirection: "row-reverse", alignItems: "center", gap: 6, flexWrap: "wrap" },
   histName: { fontWeight: "700", fontSize: 14, textAlign: "right" },
-  histMeta: { fontSize: 11, marginTop: 2, textAlign: "right", fontWeight: "600" },
-  histDate: { fontSize: 10, marginTop: 2, textAlign: "right" },
-  histAmount: { fontWeight: "800", fontSize: 16, textAlign: "left" },
-  histActions: { flexDirection: "row", gap: 6, alignItems: "center" },
-  iconBtn: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 8, minWidth: 36, alignItems: "center" },
+  srcBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5 },
+  srcBadgeText: { fontSize: 10, fontWeight: "800" },
+  histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
+  histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
+  histActionsBar: {
+    flexDirection: "row-reverse",
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
+  actBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 7 },
+  actBtnText: { fontSize: 12, fontWeight: "800" },
 });
