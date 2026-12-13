@@ -15,7 +15,7 @@ const ensureDirExists = async () => {
 export const createBackup = async () => {
   try {
     await ensureDirExists();
-    const dbName = 'fluxx.db'; 
+    const dbName = 'hisabapp.db'; 
     const dbPath = `${FileSystem.documentDirectory}SQLite/${dbName}`;
     
     const dbInfo = await FileSystem.getInfoAsync(dbPath);
@@ -54,7 +54,7 @@ export const restoreBackup = async () => {
     if (result.canceled) return;
 
     const selectedFileUri = result.assets[0].uri;
-    const dbName = 'fluxx.db'; 
+    const dbName = 'hisabapp.db'; 
     const dbPath = `${FileSystem.documentDirectory}SQLite/${dbName}`;
 
     // 2. نسخ الملف المختار ليكون هو قاعدة البيانات الحالية

@@ -32,7 +32,7 @@ export default function SuppliersReport({ onBack }: { onBack: () => void }) {
         sqlite.getAllAsync(`SELECT COALESCE(currency_code,'YER') currency,COALESCE(SUM(CASE WHEN voucher_type='payment' THEN amount ELSE -amount END),0) amount FROM vouchers WHERE party_type='supplier' AND party_id=? AND created_at<? GROUP BY COALESCE(currency_code,'YER')`, [supplier.id, s]),
         sqlite.getAllAsync(`SELECT COALESCE(currency_code,'YER') currency,COALESCE(SUM(total),0) amount FROM purchase_returns WHERE supplier_id=? AND refund_type<>'cash' AND created_at<? GROUP BY COALESCE(currency_code,'YER')`, [supplier.id, s]),
         sqlite.getAllAsync(`SELECT id,'invoice' kind,invoice_no ref,total amount,COALESCE(currency_code,'YER') currency,created_at FROM invoices WHERE party_id=? AND invoice_type='purchase' AND created_at>=? AND created_at<=?`, [supplier.id, s, e]),
-        sqlite.getAllAsync(`SELECT id,'voucher' kind,voucher_no ref,amount,COALESCE(currency_code,'YER') currency,voucher_type,created_at FROM vouchers WHERE party_type='supplier' AND party_id=? AND created_at>=? AND created_at<=?`, [supplier.id, s, e]),
+        sqlite.getAllAsync(`SELECT id,'voucher' kind,voucher_no ref,COALESCE(party_amount, amount) amount,COALESCE(party_currency_code, currency_code, 'YER') currency,voucher_type,created_at FROM vouchers WHERE party_type='supplier' AND party_id=? AND created_at>=? AND created_at<=?`, [supplier.id, s, e]),
         sqlite.getAllAsync(`SELECT id,'purchase_return' kind,return_no ref,total amount,COALESCE(currency_code,'YER') currency,created_at FROM purchase_returns WHERE supplier_id=? AND refund_type<>'cash' AND created_at>=? AND created_at<=?`, [supplier.id, s, e])
       ]);
       const openingMap: Record<string, number> = {};

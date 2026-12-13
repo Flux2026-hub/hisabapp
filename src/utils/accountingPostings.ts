@@ -162,7 +162,14 @@ export async function postVoucher(
   const cashAccount: any = await sqlite.getFirstAsync("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId]);
   let partyAccount: any = null;
   if (partyType === "account") partyAccount = await sqlite.getFirstAsync<any>("SELECT code, name FROM accounts WHERE id = ? OR code = ? LIMIT 1", [partyId, partyId]);
-  else partyAccount = await resolvePartyAccount(partyType, partyId, partyType === "customer" ? undefined : undefined);
+  else {
+    const defaults: any = await getDefaultMapping();
+    partyAccount = await resolvePartyAccount(
+      partyType,
+      partyId,
+      partyType === "customer" ? defaults?.customer_account : defaults?.supplier_account
+    );
+  }
   requirePostingAccount(cashAccount, "الصندوق غير مرتبط بحساب محاسبي");
   requirePostingAccount(partyAccount, "الحساب المقابل للسند غير موجود");
   const cashBase = multiCurrency ? multiCurrency.cashAmount * multiCurrency.cashRate : amountBase;

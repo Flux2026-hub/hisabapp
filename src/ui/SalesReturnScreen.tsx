@@ -21,7 +21,7 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
         setInvoice(inv);
         const invLines: any = await sqlite.getAllAsync("SELECT * FROM invoice_lines WHERE invoice_id = ?", [invoiceId]);
         setLines((invLines || []).map((l: any) => ({ ...l, returnQty: "" })));
-        const cb: any = await sqlite.getAllAsync("SELECT id, name FROM cashboxes ORDER BY name");
+        const cb: any = await sqlite.getAllAsync("SELECT id, name, COALESCE(currency_code, 'YER') as currency_code FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name");
         setCashboxes(cb || []);
         if (cb && cb.length > 0) setCashbox(cb[0]);
         if (inv.payment_type === "credit") setRefundType("credit"); else setRefundType("cash");
@@ -29,7 +29,8 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
     })();
   }, [invoiceId]);
 
-  const getTotalReturn = () => lines.reduce((sum, l) => sum + ((Number(l.returnQty) || 0) * Number(l.unit_price)), 0);
+  const discountFactor = invoice && Number(invoice.subtotal) > 0 && Number(invoice.discount_amount) > 0 ? Number(invoice.total) / Number(invoice.subtotal) : 1;
+  const getTotalReturn = () => lines.reduce((sum, l) => sum + ((Number(l.returnQty) || 0) * Number(l.unit_price)), 0) * discountFactor;
   const totalReturnAmount = getTotalReturn();
   const hasItems = lines.some((l) => (Number(l.returnQty) || 0) > 0);
 
@@ -40,8 +41,10 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
     setSaving(true);
     try {
       const now = Date.now();
-      const last: any = await sqlite.getAllAsync(`SELECT return_no FROM sales_returns ORDER BY created_at DESC LIMIT 1`);
-      let nextNum = 1; if (last && last.length > 0) nextNum = parseInt(String(last[0].return_no).replace(/\D/g, ""), 10) + 1;
+      const allRets: any = await sqlite.getAllAsync("SELECT return_no FROM sales_returns");
+      let maxRetNum = 0;
+      (allRets || []).forEach((r: any) => { const num = parseInt(String(r.return_no).replace(/\D/g, ""), 10); if (!Number.isNaN(num) && num > maxRetNum) maxRetNum = num; });
+      const nextNum = maxRetNum + 1;
       const returnNo = `RET-${String(nextNum).padStart(3, "0")}`;
       const returnId = newId();
 
@@ -69,10 +72,16 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
           await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'sales_return', ?, ?, 'wh-final', 'return_in', ?, 0, 0, 0, ?, ?)`, [newId(), returnId, l.item_id, qty, cost, now]);
         }
 
-        const baseReturnAmount = totalReturnAmount * rate;
-        if (refundType === "credit" && invoice.party_id) await sqlite.runAsync("UPDATE customers SET balance = balance - ? WHERE id = ?", [baseReturnAmount, invoice.party_id]);
-        else if (refundType === "cash" && cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [baseReturnAmount, cashbox.id]);
-        await postSalesReturn(returnId, refundType === "credit" ? invoice.party_id : null, refundType === "cash" ? cashbox?.id : null, baseReturnAmount, now, returnedCost * rate);
+        const curRow: any = await sqlite.getFirstAsync("SELECT is_base FROM currencies WHERE code = ?", [invoice.currency_code || "YER"]);
+        const isBaseCur = !!(curRow?.is_base ?? 0) || (invoice.currency_code || "YER") === "YER";
+        const baseReturnAmount = isBaseCur ? totalReturnAmount : totalReturnAmount * rate;
+        if (refundType === "cash" && cashbox && cashbox.currency_code && String(cashbox.currency_code) !== String(invoice.currency_code || "YER")) {
+          throw new Error(`عملة الصندوق (${cashbox.currency_code}) لا تطابق عملة الفاتورة (${invoice.currency_code || "YER"})`);
+        }
+        const retCurField = (invoice.currency_code || "YER") === "SAR" ? "balance_sar" : "balance_yer";
+        if (refundType === "credit" && invoice.party_id) await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) - ?, ${retCurField} = COALESCE(${retCurField},0) - ? WHERE id = ?`, [baseReturnAmount, totalReturnAmount, invoice.party_id]);
+        else if (refundType === "cash" && cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [totalReturnAmount, cashbox.id]);
+        await postSalesReturn(returnId, refundType === "credit" ? invoice.party_id : null, refundType === "cash" ? cashbox?.id : null, baseReturnAmount, now, returnedCost);
       });
 
       Alert.alert("تم بنجاح", `رقم المرتجع: ${returnNo}`);

@@ -58,7 +58,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       try {
         const c: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM customers ORDER BY name");
         const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
-        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance FROM cashboxes ORDER BY name");
+        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, COALESCE(currency_code, 'YER') as currency_code, cashbox_type FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name");
         const reps: any = await sqlite.getAllAsync("SELECT id, code, name, phone, commission_rate FROM sales_reps WHERE is_active = 1 ORDER BY name");
         setCustomers(c || []);
         setCashboxes(cb || []);
@@ -153,8 +153,9 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       const cur: any = await sqlite.getFirstAsync("SELECT is_base FROM currencies WHERE code = ?", [inv.currency_code || "YER"]);
       const baseAmount = (cur?.is_base ?? cur?.isBase) ? Number(inv.total) : Number(inv.total) * (Number(inv.exchange_rate) || 1);
 
-      if (inv.payment_type === "credit" && inv.party_id) await sqlite.runAsync("UPDATE customers SET balance = balance - ? WHERE id = ?", [baseAmount, inv.party_id]);
-      if (inv.payment_type === "cash" && inv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [baseAmount, inv.cashbox_id]);
+      const delCurField = inv.currency_code === 'SAR' ? 'balance_sar' : 'balance_yer';
+        if (inv.payment_type === "credit" && inv.party_id) await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) - ?, ${delCurField} = COALESCE(${delCurField},0) - ? WHERE id = ?`, [baseAmount, Number(inv.total) || 0, inv.party_id]);
+        if (inv.payment_type === "cash" && inv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [Number(inv.total) || 0, inv.cashbox_id]);
 
       await sqlite.runAsync("DELETE FROM invoice_lines WHERE invoice_id = ?", [invoiceId]);
       await sqlite.runAsync("DELETE FROM invoices WHERE id = ?", [invoiceId]);
@@ -238,6 +239,9 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       const rate = Number(currency.exchangeRate) || 1;
       const isBase = !!currency.isBase;
       const baseAmount = isBase ? total : total * rate;
+        if (paymentType === "cash" && cashbox && cashbox.currency_code && String(cashbox.currency_code) !== String(currency.code)) {
+          throw new Error(`عملة الصندوق (${cashbox.currency_code}) لا تطابق عملة الفاتورة (${currency.code})`);
+        }
 
       if (!currentInvoiceId) {
         currentInvoiceId = newId();
@@ -264,8 +268,9 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
         const oldRate = Number(oldInv.exchange_rate) || 1;
         const oldBaseAmount = oldInv.currency_code === baseCur?.code ? Number(oldInv.total) : Number(oldInv.total) * oldRate;
 
-        if (oldInv.payment_type === "credit" && oldInv.party_id) await sqlite.runAsync("UPDATE customers SET balance = balance - ? WHERE id = ?", [oldBaseAmount, oldInv.party_id]);
-        else if (oldInv.payment_type === "cash" && oldInv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [oldBaseAmount, oldInv.cashbox_id]);
+        const oldCurField = oldInv.currency_code === 'SAR' ? 'balance_sar' : 'balance_yer';
+          if (oldInv.payment_type === "credit" && oldInv.party_id) await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) - ?, ${oldCurField} = COALESCE(${oldCurField},0) - ? WHERE id = ?`, [oldBaseAmount, Number(oldInv.total) || 0, oldInv.party_id]);
+          else if (oldInv.payment_type === "cash" && oldInv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [Number(oldInv.total) || 0, oldInv.cashbox_id]);
 
         await sqlite.runAsync("DELETE FROM invoice_lines WHERE invoice_id = ?", [currentInvoiceId]);
         await sqlite.runAsync("DELETE FROM stock_movements WHERE source_type = 'sales_invoice' AND source_id = ?", [currentInvoiceId]);
@@ -282,11 +287,12 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
         totalCost += costAtSale * Number(l.quantity);
         await sqlite.runAsync(`INSERT INTO invoice_lines (id, invoice_id, item_id, description, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)`, [newId(), currentInvoiceId, l.itemId, l.itemName, l.quantity, l.unitPrice, l.quantity * l.unitPrice]);
         await sqlite.runAsync("UPDATE items SET stock_quantity = stock_quantity - ?, updated_at = ? WHERE id = ?", [l.quantity, Date.now(), l.itemId]);
-        await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'sales_invoice', ?, ?, 'wh-final', 'sale_out', 0, ?, 0, 0, ?, ?)`, [newId(), currentInvoiceId, l.itemId, l.quantity, costAtSale, Date.now()]);
+        await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'sales_invoice', ?, ?, 'wh-final', 'sale_out', 0, ?, 0, 0, ?, ?)`, [newId(), currentInvoiceId, l.itemId, l.quantity, costAtSale, finalDate]);
       }
 
-      if (paymentType === "credit") await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [baseAmount, customer.id]);
-      else if (cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [baseAmount, cashbox.id]);
+      const curField = currency.code === 'SAR' ? 'balance_sar' : 'balance_yer';
+        if (paymentType === "credit") await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) + ?, ${curField} = COALESCE(${curField},0) + ? WHERE id = ?`, [baseAmount, total, customer.id]);
+        else if (cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [total, cashbox.id]);
 
       await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost);
       });

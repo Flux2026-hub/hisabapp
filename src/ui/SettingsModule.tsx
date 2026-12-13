@@ -8,6 +8,7 @@ import { BANNER_IMAGE_KEY_1, BANNER_IMAGE_KEY_2 } from "./components/PromoCarous
 import { COLORS } from "./theme";
 import { clearSettingsCache } from "../utils/getSettings";
 import { exportBackup, pickBackupFile, restoreBackup } from "../utils/backup";
+import { previewPartyReconciliation, applyPartyReconciliation } from "../utils/reconcileBalances";
 import { useTheme } from "./ThemeContext"; // 🚀 استدعاء مركز الألوان
 
 const STORAGE_KEY = "flux_settings_v1";
@@ -102,6 +103,36 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
     } catch (e) { Alert.alert("خطأ", String(e)); }
   };
 
+  const handleReconcile = async () => {
+    try {
+      const diffs = await previewPartyReconciliation();
+      if (diffs.length === 0) {
+        Alert.alert("الأرصدة متطابقة ✅", "جميع أرصدة العملاء والموردين متطابقة بالفعل مع الفواتير والسندات.");
+        return;
+      }
+      const sample = diffs
+        .slice(0, 5)
+        .map((d) => `• ${d.name}: ${d.oldBase.toFixed(2)} ← ${d.newBase.toFixed(2)}`)
+        .join("\n");
+      Alert.alert(
+        "مطابقة وتوحيد الأرصدة",
+        `تم العثور على فروقات في ${diffs.length} حساب (عملاء/موردين) نتيجة انفصال السندات عن الفواتير سابقاً.\n\nأمثلة:\n${sample}${diffs.length > 5 ? "\n..." : ""}\n\nيُفضّل تصدير نسخة احتياطية أولاً. هل تريد توحيد الأرصدة الآن؟`,
+        [
+          { text: "إلغاء", style: "cancel" },
+          {
+            text: "توحيد الآن",
+            onPress: async () => {
+              const res = await applyPartyReconciliation();
+              Alert.alert("تم بنجاح ✅", `تمت مطابقة وتوحيد ${res.updatedCount} حساب بنجاح.`);
+            },
+          },
+        ]
+      );
+    } catch (e) {
+      Alert.alert("خطأ", String(e));
+    }
+  };
+
   const handleRestore = () => {
     Alert.alert("تحذير", "الاستعادة ستستبدل جميع البيانات الحالية بالبيانات الموجودة في الملف.\n\nهل أنت متأكد؟", [
       { text: "إلغاء", style: "cancel" },
@@ -178,6 +209,9 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
             <Text style={styles.backupHint}>احفظ نسخة من كل بياناتك في ملف واحد يمكن استعادته لاحقاً.</Text>
             <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.backupBtn} onPress={handleExport}><Text style={styles.backupBtnText}>📤 تصدير نسخة احتياطية</Text></Pressable>
             <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.restoreBtn} onPress={handleRestore}><Text style={styles.restoreBtnText}>📥 استعادة نسخة احتياطية</Text></Pressable>
+            <Pressable onPress={handleReconcile} style={[styles.restoreBtn, { borderColor: COLORS.blue, marginTop: 10 }]}>
+              <Text style={[styles.restoreBtnText, { color: COLORS.blue }]}>🔄 مطابقة وتوحيد أرصدة العملاء والموردين</Text>
+            </Pressable>
           </View>
         )}
 

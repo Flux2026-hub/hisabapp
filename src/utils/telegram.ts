@@ -207,8 +207,8 @@ const processTextCommand = async (text: string) => {
         [expenseId, expenseNo, cashboxId, pName, parsed.amount, parsed.description || text, now, pType, partyId, parsed.amount]
       );
       await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [parsed.amount, cashboxId]);
-      if (pType === 'supplier' && partyId) await sqlite.runAsync("UPDATE suppliers SET balance = balance - ? WHERE id = ?", [parsed.amount, partyId]);
-      else if (pType === 'customer' && partyId) await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [parsed.amount, partyId]);
+      if (pType === 'supplier' && partyId) await sqlite.runAsync("UPDATE suppliers SET balance = COALESCE(balance,0) - ?, balance_yer = COALESCE(balance_yer,0) - ? WHERE id = ?", [parsed.amount, parsed.amount, partyId]);
+      else if (pType === 'customer' && partyId) await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) + ?, balance_yer = COALESCE(balance_yer,0) + ? WHERE id = ?", [parsed.amount, parsed.amount, partyId]);
       else if (pType === 'account' && partyId) await sqlite.runAsync("UPDATE accounts SET balance = balance - ? WHERE id = ?", [parsed.amount, partyId]);
       
       await sendTelegramMessage(`✅ تم تسجيل المصروف:\n💸 ${parsed.amount} YER\n📝 ${parsed.description}\n👤 الطرف: ${pName}\n🏦 الصندوق: ${cashbox.name}`);
@@ -238,8 +238,8 @@ const processTextCommand = async (text: string) => {
         [incomeId, incomeNo, cashboxId, pName, parsed.amount, parsed.description || text, now, pType, partyId, parsed.amount]
       );
       await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [parsed.amount, cashboxId]);
-      if (pType === 'customer' && partyId) await sqlite.runAsync("UPDATE customers SET balance = balance - ? WHERE id = ?", [parsed.amount, partyId]);
-      else if (pType === 'supplier' && partyId) await sqlite.runAsync("UPDATE suppliers SET balance = balance - ? WHERE id = ?", [parsed.amount, partyId]);
+      if (pType === 'customer' && partyId) await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) - ?, balance_yer = COALESCE(balance_yer,0) - ? WHERE id = ?", [parsed.amount, parsed.amount, partyId]);
+      else if (pType === 'supplier' && partyId) await sqlite.runAsync("UPDATE suppliers SET balance = COALESCE(balance,0) + ?, balance_yer = COALESCE(balance_yer,0) + ? WHERE id = ?", [parsed.amount, parsed.amount, partyId]);
       else if (pType === 'account' && partyId) await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [parsed.amount, partyId]);
       
       await sendTelegramMessage(`✅ تم تسجيل الإيراد:\n💰 ${parsed.amount} YER\n📝 ${parsed.description}\n👤 الطرف: ${pName}\n🏦 الصندوق: ${cashbox.name}`);
@@ -332,8 +332,10 @@ const processVoiceCommand = async (voice: any, token: string) => {
     await FileSystem.downloadAsync(audioUrl, localPath);
     const base64Audio = await FileSystem.readAsStringAsync(localPath, { encoding: FileSystem.EncodingType.Base64 });
     const { GoogleGenerativeAI } = require("@google/generative-ai");
-    const genAI = new GoogleGenerativeAI("AQ.Ab8RN6J7bRV7yGwhk6NI9mp3W4Giaa5iOxz_4S2sj7_-nFLRsg");
-    const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
+    const geminiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
+    if (!geminiKey) throw new Error("مفتاح الذكاء الاصطناعي غير مضبوط في الإعدادات");
+    const genAI = new GoogleGenerativeAI(geminiKey);
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
     const result = await model.generateContent(["استمع لهذه الرسالة الصوتية العربية وحولها إلى نص مكتوب فقط، دون أي تعليق أو إضافة.", { inlineData: { data: base64Audio, mimeType: "audio/ogg" } }]);
     const transcribedText = result.response.text().trim();
     await FileSystem.deleteAsync(localPath, { idempotent: true });

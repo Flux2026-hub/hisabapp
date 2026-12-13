@@ -34,7 +34,14 @@ export default function HomeScreen() {
       try {
         const c: any = await sqlite.getFirstAsync("SELECT SUM(balance) as total FROM customers");
         const s: any = await sqlite.getFirstAsync("SELECT SUM(balance) as total FROM suppliers");
-        const cb: any = await sqlite.getFirstAsync("SELECT SUM(balance) as total FROM cashboxes");
+        const cb: any = await sqlite.getFirstAsync(`
+          SELECT COALESCE(SUM(
+            c.balance * CASE WHEN COALESCE(cur.is_base, 0) = 1 THEN 1 ELSE COALESCE(cur.exchange_rate, 1) END
+          ), 0) as total
+          FROM cashboxes c
+          LEFT JOIN currencies cur ON cur.code = COALESCE(c.currency_code, 'YER')
+          WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id)
+        `);
         const inv: any = await sqlite.getFirstAsync("SELECT SUM(IFNULL(stock_quantity,0) * IFNULL(average_cost, 0)) as total FROM items");
         const sar: any = await sqlite.getFirstAsync("SELECT exchange_rate FROM currencies WHERE code = 'SAR'");
 

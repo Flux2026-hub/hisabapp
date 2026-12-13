@@ -12,7 +12,12 @@ const TABLES = [
   "invoices", "invoice_lines", "vouchers",
   "journal_entries", "journal_lines", "account_transfers",
   "accounts", "currencies", "sales_reps", "sales_returns", "sales_return_lines",
-  "purchase_returns", "purchase_return_lines", "sync_queue",
+  "purchase_returns", "purchase_return_lines", "default_accounts",
+  "account_opening_balances",
+  "item_opening_balances",
+  "report_settings",
+  "reminders",
+  "sync_queue",
 ] as const;
 
 type TableName = typeof TABLES[number];
@@ -94,7 +99,7 @@ export async function generateBackupFile(): Promise<{ success: boolean; uri?: st
     let secureSettings: BackupFile["secureSettings"] = {};
     try {
       secureSettings = {
-        tg_token: await SecureStore.getItemAsync("tg_token"),
+        tg_token: null, // 🔒 لا يُصدَّر التوكن في ملفات النسخ الاحتياطي لأسباب أمنية
         tg_chat_id: await SecureStore.getItemAsync("tg_chat_id"),
       };
     } catch (error) {

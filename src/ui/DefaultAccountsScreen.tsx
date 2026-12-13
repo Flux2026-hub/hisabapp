@@ -17,7 +17,7 @@ const FIELDS: Field[] = [
   { key: "supplierAccount", title: "حساب الموردين", allowed: ["liability"] },
   { key: "purchaseAccount", title: "حساب المشتريات", allowed: ["asset", "expense"] },
   { key: "salesReturnAccount", title: "حساب مردودات المبيعات", allowed: ["revenue", "expense"] },
-  { key: "purchaseReturnAccount", title: "حساب مردودات المشتريات", allowed: ["expense", "revenue"] },
+  { key: "purchaseReturnAccount", title: "حساب مردودات المشتريات", allowed: ["asset", "expense", "revenue"] },
 ];
 
 export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }) {

@@ -175,8 +175,10 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
             else if (oldV.party_type === "supplier") oldPartyDelta = oldV.voucher_type === "payment" ? oldPartyAmount : -oldPartyAmount;
             else if (oldV.party_type === "account") oldPartyDelta = oldV.voucher_type === "receipt" ? -oldPartyAmount : oldPartyAmount;
             const oldCurrency = oldV.party_currency_code || oldV.currency_code || "YER";
-            if (oldV.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDelta, oldV.party_id]);
-            else if (oldV.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDelta, oldV.party_id]);
+            const oldPartyRate = Number(oldV.party_exchange_rate ?? oldV.exchange_rate ?? 1) || 1;
+            const oldPartyDeltaBase = oldPartyDelta * oldPartyRate;
+            if (oldV.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDeltaBase, oldPartyDelta, oldV.party_id]);
+            else if (oldV.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(oldCurrency)} = COALESCE(${getBalanceField(oldCurrency)},0) + ? WHERE id = ?`, [oldPartyDeltaBase, oldPartyDelta, oldV.party_id]);
             else if (oldV.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [oldPartyDelta, oldV.party_id]);
           }
 
@@ -194,8 +196,9 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
         if (partyType === "customer") partyDelta = vType === "receipt" ? -partyAmount : partyAmount;
         else if (partyType === "supplier") partyDelta = vType === "payment" ? -partyAmount : partyAmount;
         else if (partyType === "account") partyDelta = vType === "receipt" ? partyAmount : -partyAmount;
-        if (partyType === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
-        else if (partyType === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDelta, partyRecord.id]);
+        const partyDeltaBase = partyDelta * partyRate;
+        if (partyType === "customer") await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDeltaBase, partyDelta, partyRecord.id]);
+        else if (partyType === "supplier") await sqlite.runAsync(`UPDATE suppliers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(partyCurrency.code)} = COALESCE(${getBalanceField(partyCurrency.code)},0) + ? WHERE id = ?`, [partyDeltaBase, partyDelta, partyRecord.id]);
         else if (partyType === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [partyDelta, partyRecord.id]);
 
         await postVoucher(voucherId!, vType, partyType, partyRecord.id, cashbox.id, cashBase, now, {
@@ -270,8 +273,10 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
               else if (v.party_type === "supplier") partyDelta = v.voucher_type === "payment" ? partyAmount : -partyAmount;
               else if (v.party_type === "account") partyDelta = v.voucher_type === "receipt" ? -partyAmount : partyAmount;
               const partyCurrency = v.party_currency_code || v.currency_code || "YER";
-              if (v.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [partyDelta, v.party_id]);
-              else if (v.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [partyDelta, v.party_id]);
+                const delPartyRate = Number(v.party_exchange_rate ?? v.exchange_rate ?? 1) || 1;
+                const delPartyDeltaBase = partyDelta * delPartyRate;
+                if (v.party_type === "customer") await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [delPartyDeltaBase, partyDelta, v.party_id]);
+                else if (v.party_type === "supplier") await sqlite.runAsync(`UPDATE suppliers SET balance = COALESCE(balance,0) + ?, ${getBalanceField(partyCurrency)} = COALESCE(${getBalanceField(partyCurrency)},0) + ? WHERE id = ?`, [delPartyDeltaBase, partyDelta, v.party_id]);
               else if (v.party_type === "account") await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE id = ?", [partyDelta, v.party_id]);
             }
             await removeJournalPosting("voucher", id);

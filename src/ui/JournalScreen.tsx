@@ -73,7 +73,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   }, []);
 
   const loadHistory = async () => {
-    const rows: any = await sqlite.getAllAsync(`SELECT id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, created_at FROM journal_entries ORDER BY created_at DESC LIMIT 5`);
+    const rows: any = await sqlite.getAllAsync(`SELECT id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, source_type, source_id, created_at FROM journal_entries ORDER BY created_at DESC LIMIT 5`);
     setHistory(rows || []);
   };
 
@@ -155,11 +155,12 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   const applyBalances = async (linesToProcess: JLine[], multiplier: 1 | -1) => {
     for (const l of linesToProcess) {
       const baseAmount = (l.debitBase || 0) - (l.creditBase || 0);
-      if (l.partyId && l.partyType === 'customer') {
-        await sqlite.runAsync("UPDATE customers SET balance = balance + ? WHERE id = ?", [baseAmount * multiplier, l.partyId]);
-      }
-      else if (l.partyId && l.partyType === 'supplier') {
-        await sqlite.runAsync("UPDATE suppliers SET balance = balance - ? WHERE id = ?", [baseAmount * multiplier, l.partyId]);
+      const foreignAmount = (l.debit || 0) - (l.credit || 0);
+      const curCol = l.currencyCode === "SAR" ? "balance_sar" : "balance_yer";
+      if (l.partyId && l.partyType === "customer") {
+        await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) + ?, " + curCol + " = COALESCE(" + curCol + ",0) + ? WHERE id = ?", [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]);
+      } else if (l.partyId && l.partyType === "supplier") {
+        await sqlite.runAsync("UPDATE suppliers SET balance = COALESCE(balance,0) - ?, " + curCol + " = COALESCE(" + curCol + ",0) - ? WHERE id = ?", [baseAmount * multiplier, foreignAmount * multiplier, l.partyId]);
       }
       if (l.accountCode) {
          await sqlite.runAsync("UPDATE accounts SET balance = balance + ? WHERE code = ?", [baseAmount * multiplier, l.accountCode]);
@@ -229,7 +230,9 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
       { text: "حذف", style: "destructive", onPress: async () => {
           try {
             await sqlite.withTransactionAsync(async () => {
-            const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [id]);
+            const entryRow: any = await sqlite.getFirstAsync("SELECT source_type FROM journal_entries WHERE id = ?", [id]);
+              if (entryRow?.source_type) throw new Error("لا يمكن حذف قيد آلي؛ احذف المستند الأصلي (الفاتورة أو السند).");
+              const oldLines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [id]);
             const mappedOldLines: JLine[] = oldLines.map((l: any) => ({
               key: newId(), accountCode: l.account_code, accountName: l.account_name,
               currencyCode: l.currency_code || currency?.code || "YER", exchangeRate: Number(l.exchange_rate) || 1,
@@ -254,6 +257,9 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   };
 
   const editEntry = async (h: any) => {
+    if (h.source_type) {
+      return Alert.alert("قيد آلي محمي", "هذا القيد ناتج تلقائياً عن مستند (فاتورة/سند/تحويل)؛ قم بتعديله من المستند الأصلي للحفاظ على تطابق الحسابات.");
+    }
     try {
       const lines: any = await sqlite.getAllAsync("SELECT * FROM journal_lines WHERE entry_id = ?", [h.id]);
       const newLines: JLine[] = lines.map((l: any) => ({

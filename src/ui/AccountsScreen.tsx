@@ -9,17 +9,23 @@ import { printHtml } from "../utils/printDocument";
 import { getLogoBase64 } from "../utils/logoBase64";
 
 type Row = any;
-type AccountType = "asset" | "liability" | "income" | "expense";
+type AccountType = "asset" | "liability" | "equity" | "revenue" | "expense";
 
 const TYPES: { key: AccountType; label: string; color: string }[] = [
-  { key: "asset", label: "أصول", color: "#0b806c" },
-  { key: "liability", label: "خصوم", color: "#dc2626" },
-  { key: "income", label: "إيرادات", color: "#3b82f6" },
-  { key: "expense", label: "مصروفات", color: "#f59e0b" },
+  { key: "asset", label: "الأصول", color: "#0b806c" },
+  { key: "liability", label: "الخصوم", color: "#dc2626" },
+  { key: "equity", label: "حقوق الملكية", color: "#7c3aed" },
+  { key: "revenue", label: "الإيرادات", color: "#2563eb" },
+  { key: "expense", label: "المصروفات", color: "#f59e0b" },
 ];
 
 const TYPE_MAP: Record<string, AccountType> = {
-  asset: "asset", liability: "liability", income: "income", expense: "expense",
+  asset: "asset",
+  liability: "liability",
+  equity: "equity",
+  revenue: "revenue",
+  income: "revenue",
+  expense: "expense",
 };
 
 export default function AccountsScreen({ onBack }: { onBack: () => void }) {
@@ -66,7 +72,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
   }, [tabRows, search]);
 
   const counts = useMemo(() => {
-    const c: Record<AccountType, number> = { asset: 0, liability: 0, income: 0, expense: 0 };
+    const c: Record<AccountType, number> = { asset: 0, liability: 0, equity: 0, revenue: 0, expense: 0 };
     rows.forEach((r) => { c[typeOf(r)]++; });
     return c;
   }, [rows]);
@@ -76,7 +82,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
   }, [rows, editingId, activeTab]);
 
   const nextCode = useMemo(() => {
-    const prefixes: Record<AccountType, string> = { asset: "1", liability: "2", income: "4", expense: "5" };
+    const prefixes: Record<AccountType, string> = { asset: "1", liability: "2", equity: "3", revenue: "4", expense: "5" };
     const prefix = prefixes[activeTab];
     const sameType = rows.filter((r) => typeOf(r) === activeTab).map((r) => String(r.code ?? "")).filter((c) => /^\d+$/.test(c));
     if (sameType.length === 0) return `${prefix}000`;
@@ -114,7 +120,16 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
     setEditingId(r.id); setCode(String(r.code ?? "")); setName(String(r.name ?? "")); setParentCode(String(r.parentCode ?? "")); setParentLabel(rows.find((x) => x.code === r.parentCode)?.name ?? ""); setInitialBalance(String(r.balance ?? "")); setActiveTab(typeOf(r));
   };
 
-  const remove = (r: Row) => {
+  const remove = async (r: Row) => {
+    try {
+      const usedJl: any = await sqlite.getFirstAsync("SELECT 1 as x FROM journal_lines WHERE account_code = ? LIMIT 1", [r.code]);
+      const usedCb: any = await sqlite.getFirstAsync("SELECT 1 as x FROM cashboxes WHERE account_code = ? LIMIT 1", [r.code]);
+      const usedCu: any = await sqlite.getFirstAsync("SELECT 1 as x FROM customers WHERE account_code = ? LIMIT 1", [r.code]);
+      const usedSu: any = await sqlite.getFirstAsync("SELECT 1 as x FROM suppliers WHERE account_code = ? LIMIT 1", [r.code]);
+      if (usedJl || usedCb || usedCu || usedSu) {
+        return Alert.alert("لا يمكن الحذف", "لا يمكن حذف حساب عليه قيود أو مرتبط بصندوق أو عميل أو مورد.");
+      }
+    } catch {}
     if (rows.some((x) => x.parentCode === r.code)) return Alert.alert("لا يمكن الحذف", "توجد حسابات فرعية تحت هذا الحساب. احذفها أولاً.");
     Alert.alert("تأكيد الحذف", `هل تريد حذف «${r.name}»؟`, [
       { text: "إلغاء", style: "cancel" },
@@ -131,7 +146,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
     setAccountDetails(null);
     try {
       const fromTs = new Date(from + "T00:00:00").getTime();
-      const toTs = new Date(to + "T23:59:59").getTime();
+      const toTs = new Date(to + "T23:59:59.999").getTime();
 
       // 1. الرصيد الافتتاحي قبل بداية الفترة
       const opening: any = await sqlite.getFirstAsync(
@@ -158,8 +173,13 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
         totalCredit += Number(m.credit) || 0;
       });
 
-      const openingBalance = Number(opening?.balance) || 0;
-      const closingBalance = openingBalance + totalDebit - totalCredit;
+      const accType = String(account.accountType || account.account_type || "asset");
+      const isDebitNature = accType === "asset" || accType === "expense";
+      const rawOpening = Number(opening?.balance) || 0;
+      const openingBalance = isDebitNature ? rawOpening : -rawOpening;
+      const closingBalance = isDebitNature
+        ? openingBalance + totalDebit - totalCredit
+        : openingBalance + totalCredit - totalDebit;
 
       setAccountDetails({ openingBalance, totalDebit, totalCredit, closingBalance, movements: movements || [] });
     } catch (e) {
@@ -180,7 +200,9 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
       const rowsHtml = accountDetails.movements.map((m: any) => {
         const debit = Number(m.debit) || 0;
         const credit = Number(m.credit) || 0;
-        running += debit - credit;
+        const accType = String(selectedAccount.accountType || selectedAccount.account_type || "asset");
+        const isDebitNature = accType === "asset" || accType === "expense";
+        running += isDebitNature ? (debit - credit) : (credit - debit);
         return `<tr>
           <td>${new Date(m.created_at).toLocaleDateString("ar-EG")}</td>
           <td>${m.entry_no || ""}</td>

@@ -110,14 +110,61 @@ export default function ProductionOrderScreen({ onBack }: { onBack: () => void }
           try {
             const now = Date.now();
             const qtyNum = Number(qty);
-            // 1) خصم المواد
+            await sqlite.withTransactionAsync(async () => {
+            let totalProductionCost = 0;
+            const outputQtyBom = Number(bom.output_quantity) || 1;
+            const ratio = qtyNum / outputQtyBom;
+            const bomLines: any = await sqlite.getAllAsync(
+              "SELECT component_item_id, quantity_per_output, waste_percent FROM product_bom_lines WHERE bom_id = ?",
+              [bom.id]
+            );
+
+            // 1) خصم المواد الخام وحساب التكلفة والهالك الفعلي
             for (const r of requirements) {
-              await sqlite.runAsync("UPDATE items SET stock_quantity = stock_quantity - ?, updated_at = ? WHERE id = ?", [r.required, now, r.itemId]);
-              await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'production', ?, ?, 'wh-wip', 'production_consumption', 0, ?, ?, 0, 0, ?)`, [newId(), selectedFinished.id, r.itemId, r.required, r.required, now]);
+              const compRow: any = await sqlite.getFirstAsync(
+                "SELECT stock_quantity, average_cost FROM items WHERE id = ?",
+                [r.itemId]
+              );
+              if (!compRow || (Number(compRow.stock_quantity) || 0) < r.required) {
+                throw new Error(`الرصيد غير كافٍ للمكون: ${r.itemName}`);
+              }
+              const compCost = Number(compRow.average_cost) || 0;
+              const matchLine = (bomLines || []).find((bl: any) => bl.component_item_id === r.itemId);
+              const plannedQty = matchLine ? Number(matchLine.quantity_per_output) * ratio : r.required;
+              const wasteQty = Math.max(0, r.required - plannedQty);
+              totalProductionCost += r.required * compCost;
+
+              await sqlite.runAsync(
+                "UPDATE items SET stock_quantity = stock_quantity - ?, updated_at = ? WHERE id = ?",
+                [r.required, now, r.itemId]
+              );
+              await sqlite.runAsync(
+                `INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'production', ?, ?, 'wh-wip', 'production_consumption', 0, ?, ?, ?, ?, ?)`,
+                [newId(), selectedFinished.id, r.itemId, r.required, plannedQty, wasteQty, compCost, now]
+              );
             }
-            // 2) إضافة المنتج النهائي
-            await sqlite.runAsync("UPDATE items SET stock_quantity = stock_quantity + ?, updated_at = ? WHERE id = ?", [qtyNum, now, selectedFinished.id]);
-            await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'production', ?, ?, 'wh-final', 'production_output', ?, 0, ?, 0, 0, ?)`, [newId(), selectedFinished.id, selectedFinished.id, qtyNum, qtyNum, now]);
+
+            // 2) إضافة المنتج النهائي وتحديث متوسط تكلفته المرجح
+            const finRow: any = await sqlite.getFirstAsync(
+              "SELECT stock_quantity, average_cost FROM items WHERE id = ?",
+              [selectedFinished.id]
+            );
+            const oldFinQty = Number(finRow?.stock_quantity) || 0;
+            const oldFinCost = Number(finRow?.average_cost) || 0;
+            const unitProdCost = qtyNum > 0 ? totalProductionCost / qtyNum : 0;
+            const newFinAvgCost = oldFinQty + qtyNum > 0
+              ? ((oldFinQty * oldFinCost) + totalProductionCost) / (oldFinQty + qtyNum)
+              : unitProdCost;
+
+            await sqlite.runAsync(
+              "UPDATE items SET stock_quantity = stock_quantity + ?, average_cost = ?, updated_at = ? WHERE id = ?",
+              [qtyNum, newFinAvgCost, now, selectedFinished.id]
+            );
+            await sqlite.runAsync(
+              `INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'production', ?, ?, 'wh-final', 'production_output', ?, 0, ?, 0, ?, ?)`,
+              [newId(), selectedFinished.id, selectedFinished.id, qtyNum, qtyNum, unitProdCost, now]
+            );
+          });
 
             Alert.alert("تم الإنتاج بنجاح", `تم إنتاج ${qtyNum} ${selectedFinished.unit} من «${selectedFinished.name}»`);
             setQty(""); setRequirements([]);

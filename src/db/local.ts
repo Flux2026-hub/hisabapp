@@ -32,6 +32,10 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS sales_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, customer_id TEXT, customer_name TEXT, total REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sales_return_lines (id TEXT PRIMARY KEY NOT NULL, return_id TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS sync_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, operation_type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS report_settings (id TEXT PRIMARY KEY NOT NULL, header_title TEXT NOT NULL, header_subtitle TEXT, footer_text TEXT, logo_uri TEXT, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_opening_balances (id TEXT PRIMARY KEY NOT NULL, account_code TEXT NOT NULL UNIQUE, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, currency_code TEXT NOT NULL DEFAULT 'YER', updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS item_opening_balances (id TEXT PRIMARY KEY NOT NULL, item_id TEXT NOT NULL UNIQUE, quantity REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, warehouse_id TEXT NOT NULL DEFAULT 'wh-wip', updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, due_date INTEGER NOT NULL, is_sent INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
   `);
 
   for (const migration of [
@@ -89,6 +93,11 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE sales_returns ADD COLUMN exchange_rate REAL DEFAULT 1",
     "ALTER TABLE purchase_returns ADD COLUMN currency_code TEXT",
     "ALTER TABLE purchase_returns ADD COLUMN exchange_rate REAL DEFAULT 1",
+    "ALTER TABLE vouchers ADD COLUMN party_amount REAL",
+    "ALTER TABLE vouchers ADD COLUMN party_currency_code TEXT",
+    "ALTER TABLE vouchers ADD COLUMN party_exchange_rate REAL DEFAULT 1",
+    "ALTER TABLE customers ADD COLUMN updated_at INTEGER",
+    "ALTER TABLE suppliers ADD COLUMN updated_at INTEGER",
   ]) {
     try {
       await sqlite.execAsync(migration);
@@ -205,4 +214,56 @@ export async function initializeLocalDatabase() {
     await sqlite.runAsync(`INSERT INTO cashboxes (id, code, name, parent_id, account_code, cashbox_type, currency_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ['cb-yer-sales', '11010101', 'صندوق المبيعات اليومي (YER)', 'cb-yer-main', '110101', 'sub', 'YER', 0, now]);
   }
   await sqlite.runAsync("UPDATE cashboxes SET account_code = CASE WHEN currency_code = 'SAR' THEN '110102' ELSE '110101' END WHERE account_code IS NULL OR account_code = ''");
+
+  // ✅ ترحيل آمن: توحيد نوع الإيرادات من income إلى revenue دون حذف أي حساب
+  await sqlite.execAsync("UPDATE accounts SET account_type = 'revenue' WHERE account_type = 'income';");
+
+  // ✅ زرع الحسابات المكملة المطلوبة للحسابات الافتراضية (لا تعدل الموجود)
+  const extraCoa = [
+    { id: 'acc-4105', code: '4105', name: 'مردودات المبيعات', type: 'revenue', parent: '4' },
+    { id: 'acc-5111', code: '5111', name: 'عمولات المناديب', type: 'expense', parent: '5' },
+    { id: 'acc-5112', code: '5112', name: 'المشتريات', type: 'expense', parent: '5' },
+    { id: 'acc-5113', code: '5113', name: 'مردودات المشتريات', type: 'expense', parent: '5' },
+  ];
+  for (const acc of extraCoa) {
+    await sqlite.runAsync(
+      "INSERT OR IGNORE INTO accounts (id, code, name, account_type, parent_code, balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [acc.id, acc.code, acc.name, acc.type, acc.parent, 0, now]
+    );
+  }
+
+  // ✅ ضمان وجود صف الحسابات الافتراضية وإكمال الحقول الفارغة فقط دون المساس بإعدادات المستخدم
+  await sqlite.runAsync(
+    `INSERT OR IGNORE INTO default_accounts (
+      id, inventory_account, sales_revenue_account, cogs_account, commission_account,
+      customer_account, supplier_account, purchase_account, sales_return_account, purchase_return_account, created_at
+    ) VALUES ('default', '1104', '4101', '5101', '5111', '1103', '2101', '1104', '4105', '1104', ?)`,
+    [now]
+  );
+  await sqlite.execAsync(`
+    UPDATE default_accounts SET
+      inventory_account = COALESCE(NULLIF(inventory_account, ''), '1104'),
+      sales_revenue_account = COALESCE(NULLIF(sales_revenue_account, ''), '4101'),
+      cogs_account = COALESCE(NULLIF(cogs_account, ''), '5101'),
+      commission_account = COALESCE(NULLIF(commission_account, ''), '5111'),
+      customer_account = COALESCE(NULLIF(customer_account, ''), '1103'),
+      supplier_account = COALESCE(NULLIF(supplier_account, ''), '2101'),
+      purchase_account = COALESCE(NULLIF(purchase_account, ''), '1104'),
+      sales_return_account = COALESCE(NULLIF(sales_return_account, ''), '4105'),
+      purchase_return_account = COALESCE(NULLIF(purchase_return_account, ''), '1104')
+    WHERE id = 'default';
+
+    CREATE INDEX IF NOT EXISTS idx_invoices_type_date ON invoices(invoice_type, created_at);
+    CREATE INDEX IF NOT EXISTS idx_invoices_party ON invoices(party_id, invoice_type);
+    CREATE INDEX IF NOT EXISTS idx_invoice_lines_inv ON invoice_lines(invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_vouchers_party ON vouchers(party_type, party_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_vouchers_cashbox ON vouchers(cashbox_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_source ON journal_entries(source_type, source_id);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_date ON journal_entries(created_at);
+    CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
+    CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_code);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_item ON stock_movements(item_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_sales_returns_inv ON sales_returns(invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_returns_inv ON purchase_returns(invoice_id);
+  `);
 }

@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const getThemeColors = (isDark: boolean, lightBg: string) => {
   if (isDark) {
     return {
+      isDark: true,
       bg: "#0F172A", surface: "#1E293B", text: "#F8FAFC",
       textMuted: "#94A3B8", border: "#334155",
       blue: "#3B82F6", navy: "#0B2545", orange: "#F97316",
@@ -12,6 +13,7 @@ export const getThemeColors = (isDark: boolean, lightBg: string) => {
     };
   }
   return {
+    isDark: false,
     bg: lightBg || "#F1F5F9", surface: "#FFFFFF", text: "#0F172A",
     textMuted: "#8494B0", border: "#D6E3F8",
     blue: "#1E40AF", navy: "#0B2545", orange: "#F97316",

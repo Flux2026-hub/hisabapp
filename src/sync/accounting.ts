@@ -138,7 +138,7 @@ const DEFAULT_ACCOUNT_RULES: Record<string, string[]> = {
   supplierAccount: ["liability"],
   purchaseAccount: ["asset", "expense"],
   salesReturnAccount: ["revenue", "expense"],
-  purchaseReturnAccount: ["expense", "revenue"],
+  purchaseReturnAccount: ["asset", "expense", "revenue"],
 };
 
 async function validateDefaultAccount(code: string | undefined, field: string) {

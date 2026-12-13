@@ -52,21 +52,7 @@ export default function RootLayout() {
       try {
         await initializeLocalDatabase();
         
-        // ✅ ترحيل: توحيد تسلسل أرقام العملاء
-        try {
-          const customers: any = await sqlite.getAllAsync("SELECT id, code FROM customers ORDER BY created_at ASC");
-          if (customers && customers.length > 0) {
-            for (let i = 0; i < customers.length; i++) {
-              const expectedCode = `CUS-${String(i + 1).padStart(3, '0')}`;
-              if (customers[i].code !== expectedCode) {
-                await sqlite.runAsync("UPDATE customers SET code = ? WHERE id = ?", [expectedCode, customers[i].id]);
-              }
-            }
-            console.log("✅ Customer codes unified successfully.");
-          }
-        } catch (e) {
-          console.log("Migration error:", e);
-        }
+        // ✅ تم تعطيل إعادة ترقيم أكواد العملاء التلقائية لحماية الأكواد الحقيقية من التغيير أو التكرار
 
         const session = await isSessionActive();
         setUnlocked(session);

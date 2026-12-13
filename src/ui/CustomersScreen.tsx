@@ -67,7 +67,8 @@ export default function CustomersScreen({ kind, onBack }: { kind: Kind; onBack: 
         if (!isNaN(num) && num > maxNum) maxNum = num;
       }
     });
-    return `CUS-${String(maxNum + 1).padStart(3, "0")}`;
+    const prefix = kind === "suppliers" ? "SUP" : "CUS";
+    return `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
   }, [rows]);
 
   const filteredRows = useMemo(() => {
