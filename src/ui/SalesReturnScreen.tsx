@@ -78,10 +78,22 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
         if (refundType === "cash" && cashbox && cashbox.currency_code && String(cashbox.currency_code) !== String(invoice.currency_code || "YER")) {
           throw new Error(`عملة الصندوق (${cashbox.currency_code}) لا تطابق عملة الفاتورة (${invoice.currency_code || "YER"})`);
         }
-        const retCurField = (invoice.currency_code || "YER") === "SAR" ? "balance_sar" : "balance_yer";
-        if (refundType === "credit" && invoice.party_id) await sqlite.runAsync(`UPDATE customers SET balance = COALESCE(balance,0) - ?, ${retCurField} = COALESCE(${retCurField},0) - ? WHERE id = ?`, [baseReturnAmount, totalReturnAmount, invoice.party_id]);
-        else if (refundType === "cash" && cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [totalReturnAmount, cashbox.id]);
-        await postSalesReturn(returnId, refundType === "credit" ? invoice.party_id : null, refundType === "cash" ? cashbox?.id : null, baseReturnAmount, now, returnedCost);
+        const curCode = String(invoice.currency_code || "YER").toUpperCase();
+        if (refundType === "credit" && invoice.party_id) {
+          if (curCode === "SAR") await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) - ?, balance_sar = COALESCE(balance_sar,0) - ? WHERE id = ?", [baseReturnAmount, totalReturnAmount, invoice.party_id]);
+          else if (curCode === "YER") await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) - ?, balance_yer = COALESCE(balance_yer,0) - ? WHERE id = ?", [baseReturnAmount, totalReturnAmount, invoice.party_id]);
+          else await sqlite.runAsync("UPDATE customers SET balance = COALESCE(balance,0) - ? WHERE id = ?", [baseReturnAmount, invoice.party_id]);
+        } else if (refundType === "cash" && cashbox) {
+          const cbRow: any = await sqlite.getFirstAsync("SELECT balance FROM cashboxes WHERE id = ?", [cashbox.id]);
+          if ((Number(cbRow?.balance) || 0) < totalReturnAmount) throw new Error("رصيد الصندوق غير كافٍ لصرف قيمة المرتجع النقدي");
+          await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [totalReturnAmount, cashbox.id]);
+        }
+        const invComm = Number(invoice.commission_amount) || 0;
+        const invTotal = Number(invoice.total) || 0;
+        const invCommRate = Number(invoice.commission_rate) || 0;
+        const retCommOrig = invComm > 0 && invTotal > 0 ? Math.min(invComm, invComm * (totalReturnAmount / invTotal)) : (invCommRate > 0 ? totalReturnAmount * (invCommRate / 100) : 0);
+        const retCommBase = retCommOrig > 0 ? (isBaseCur ? retCommOrig : retCommOrig * rate) : 0;
+        await postSalesReturn(returnId, refundType === "credit" ? invoice.party_id : null, refundType === "cash" ? cashbox?.id : null, baseReturnAmount, now, returnedCost, retCommBase);
       });
 
       Alert.alert("تم بنجاح", `رقم المرتجع: ${returnNo}`);

@@ -71,6 +71,7 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE invoices ADD COLUMN sales_rep_name TEXT",
     "ALTER TABLE invoices ADD COLUMN commission_rate REAL DEFAULT 0",
     "ALTER TABLE invoices ADD COLUMN commission_amount REAL DEFAULT 0",
+      "ALTER TABLE invoices ADD COLUMN notes TEXT",
     "ALTER TABLE invoices ADD COLUMN discount_type TEXT",
     "ALTER TABLE invoices ADD COLUMN discount_value REAL DEFAULT 0",
     "ALTER TABLE invoices ADD COLUMN discount_amount REAL DEFAULT 0",
@@ -168,6 +169,7 @@ export async function initializeLocalDatabase() {
     { id: 'acc-2101', code: '2101', name: 'الموردون (دائنون)', type: 'liability', parent: '21' },
     { id: 'acc-2102', code: '2102', name: 'مصروفات مستحقة', type: 'liability', parent: '21' },
     { id: 'acc-2103', code: '2103', name: 'ضرائب مستحقة', type: 'liability', parent: '21' },
+    { id: 'acc-2104', code: '2104', name: 'عمولات مناديب مستحقة', type: 'liability', parent: '21' },
     { id: 'acc-22', code: '22', name: 'الخصوم طويلة الأجل', type: 'liability', parent: '2' },
     { id: 'acc-2201', code: '2201', name: 'قروض طويلة الأجل', type: 'liability', parent: '22' },
 

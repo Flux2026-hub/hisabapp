@@ -99,7 +99,7 @@ async function resolvePartyAccount(partyType: "customer" | "supplier", partyId: 
   return await getAccount(fallbackCode);
 }
 
-export async function postSalesInvoice(sourceId: string, customerId: string | null, cashboxId: string | null, totalBase: number, createdAt: number, cogsTotal = 0) {
+export async function postSalesInvoice(sourceId: string, customerId: string | null, cashboxId: string | null, totalBase: number, createdAt: number, cogsTotal = 0, commissionBase = 0) {
   const defaults: any = await getDefaultMapping();
   const revenue = await getAccount(defaults?.sales_revenue_account);
   const debitAccount = cashboxId
@@ -114,9 +114,15 @@ export async function postSalesInvoice(sourceId: string, customerId: string | nu
     ];
   if (cogsTotal > 0) {
     const cogs = requirePostingAccount(await getAccount(defaults?.cogs_account), "الحساب الافتراضي لتكلفة المبيعات غير مضبوط");
-    const inventory = requirePostingAccount(await getAccount(defaults?.inventory_account), "الحساب الافتراضي للمخزون غير مضبوط");
+    const inventory = requirePostingAccount((await getAccount("110402")) || (await getAccount(defaults?.inventory_account)), "الحساب الافتراضي للمخزون غير مضبوط");
     lines.push({ accountCode: cogs.code, accountName: cogs.name, debit: cogsTotal, credit: 0 });
     lines.push({ accountCode: inventory.code, accountName: inventory.name, debit: 0, credit: cogsTotal });
+  }
+  if (commissionBase > 0) {
+    const ce = requirePostingAccount((await getAccount(defaults?.commission_account)) || (await getAccount("5111")), "حساب عمولات المناديب غير مضبوط");
+    const cp = requirePostingAccount((await getAccount("2104")) || (await getAccount("2102")), "حساب عمولات المناديب المستحقة غير مضبوط");
+    lines.push({ accountCode: ce.code, accountName: ce.name, debit: commissionBase, credit: 0 });
+    lines.push({ accountCode: cp.code, accountName: cp.name, debit: 0, credit: commissionBase });
   }
   return replaceJournalPosting(
     { sourceType: "sales_invoice", sourceId, description: "قيد فاتورة مبيعات", createdAt },
@@ -182,7 +188,7 @@ export async function postVoucher(
   return replaceJournalPosting({ sourceType: "voucher", sourceId, description: voucherType === "receipt" ? "قيد سند قبض" : "قيد سند دفع", createdAt }, lines);
 }
 
-export async function postSalesReturn(sourceId: string, customerId: string | null, cashboxId: string | null, totalBase: number, createdAt: number, returnedCostBase = 0) {
+export async function postSalesReturn(sourceId: string, customerId: string | null, cashboxId: string | null, totalBase: number, createdAt: number, returnedCostBase = 0, commissionBase = 0) {
   const defaults: any = await getDefaultMapping();
   const returnAccount = await getAccount(defaults?.sales_return_account || defaults?.sales_revenue_account);
   const creditAccount = cashboxId
@@ -197,9 +203,15 @@ export async function postSalesReturn(sourceId: string, customerId: string | nul
     ];
   if (returnedCostBase > 0) {
     const cogs = requirePostingAccount(await getAccount(defaults?.cogs_account), "الحساب الافتراضي لتكلفة المبيعات غير مضبوط");
-    const inventory = requirePostingAccount(await getAccount(defaults?.inventory_account), "الحساب الافتراضي للمخزون غير مضبوط");
+    const inventory = requirePostingAccount((await getAccount("110402")) || (await getAccount(defaults?.inventory_account)), "الحساب الافتراضي للمخزون غير مضبوط");
     lines.push({ accountCode: inventory.code, accountName: inventory.name, debit: returnedCostBase, credit: 0 });
     lines.push({ accountCode: cogs.code, accountName: cogs.name, debit: 0, credit: returnedCostBase });
+  }
+  if (commissionBase > 0) {
+    const ce = requirePostingAccount((await getAccount(defaults?.commission_account)) || (await getAccount("5111")), "حساب عمولات المناديب غير مضبوط");
+    const cp = requirePostingAccount((await getAccount("2104")) || (await getAccount("2102")), "حساب عمولات المناديب المستحقة غير مضبوط");
+    lines.push({ accountCode: cp.code, accountName: cp.name, debit: commissionBase, credit: 0 });
+    lines.push({ accountCode: ce.code, accountName: ce.name, debit: 0, credit: commissionBase });
   }
   return replaceJournalPosting(
     { sourceType: "sales_return", sourceId, description: "قيد مرتجع مبيعات", createdAt },
