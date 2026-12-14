@@ -1,5 +1,7 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
+import { Asset } from "expo-asset";
+import * as FileSystem from "expo-file-system/legacy";
 import { getSettings } from "./getSettings";
 import { getLogoBase64 } from "./logoBase64";
 
@@ -37,6 +39,7 @@ function baseStyles() {
     font-family: "IBM Plex Sans Arabic", "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
     direction: rtl; text-align: right; color: #102338;
     font-size: 16px; margin: 0; padding: 0; line-height: 1.6;
+    min-height: 268mm; display: flex; flex-direction: column;
   }
   h1 { font-size: 26px; margin: 0 0 6px; color: #1C3854; }
   h2 { font-size: 18px; margin: 22px 0 10px; border-bottom: 1.5px solid #C5D1DE;
@@ -44,7 +47,7 @@ function baseStyles() {
   .header { display: flex; justify-content: space-between; align-items: flex-start;
             padding-bottom: 14px; border-bottom: 2px solid #F97316; margin-bottom: 18px; }
   .brand { font-size: 24px; font-weight: 800; color: #102338; letter-spacing: 0.3px; }
-  .brand-sub { font-size: 15px; color: #C2410C; font-weight: 700; margin-top: 2px; }
+  .brand-sub { display: inline-block; font-size: 15px; color: #C2410C; font-weight: 700; margin-top: 2px; padding-bottom: 5px; margin-bottom: 6px; border-bottom: 1.8px solid #1C3854; }
   .company-info { font-size: 15px; color: #5E7A99; margin-top: 4px; line-height: 1.5; }
   .doc-title { font-size: 22px; font-weight: 800; color: #102338; }
   .meta { font-size: 15px; color: #244667; margin-top: 5px; font-weight: 700; }
@@ -75,7 +78,8 @@ function baseStyles() {
                font-size: 15px; color: #5E7A99; }
   .signature .line { border-top: 1px dashed #91A7BD; padding-top: 6px;
                      width: 200px; text-align: center; font-weight: 700; }
-  .footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #E5EBF1;
+  .totals, .notes, .signature { margin-bottom: 18px; }
+  .footer { margin-top: auto; padding-top: 12px; border-top: 1px solid #E5EBF1;
             font-size: 15px; color: #5E7A99; text-align: center; font-weight: 600; }
   .badge { display: inline-block; padding: 4px 12px; border-radius: 6px;
            font-size: 15px; font-weight: 800; }
@@ -84,9 +88,65 @@ function baseStyles() {
 `;
 }
 
+let cachedFontCss: string | null = null;
+
+async function loadFontBase64(mod: number): Promise<string | null> {
+  try {
+    const asset = Asset.fromModule(mod);
+    if (!asset.localUri) {
+      await asset.downloadAsync();
+    }
+    const uri = asset.localUri || asset.uri;
+    if (!uri) return null;
+    return await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function getEmbeddedFontCss(): Promise<string> {
+  if (cachedFontCss !== null) return cachedFontCss;
+  const [plexReg, plexBold, cairoBold] = await Promise.all([
+    loadFontBase64(require("../../assets/fonts/IBMPlexSansArabic-Regular.ttf")),
+    loadFontBase64(require("../../assets/fonts/IBMPlexSansArabic-Bold.ttf")),
+    loadFontBase64(require("../../assets/fonts/Cairo-Bold.ttf")),
+  ]);
+  const rules: string[] = [];
+  if (plexReg) {
+    rules.push(`@font-face { font-family: "IBM Plex Sans Arabic"; src: url("data:font/ttf;base64,${plexReg}") format("truetype"); font-weight: 400; font-style: normal; }`);
+    rules.push(`@font-face { font-family: "IBM Plex Sans Arabic"; src: url("data:font/ttf;base64,${plexReg}") format("truetype"); font-weight: 500; font-style: normal; }`);
+  }
+  if (plexBold) {
+    rules.push(`@font-face { font-family: "IBM Plex Sans Arabic"; src: url("data:font/ttf;base64,${plexBold}") format("truetype"); font-weight: 600; font-style: normal; }`);
+    rules.push(`@font-face { font-family: "IBM Plex Sans Arabic"; src: url("data:font/ttf;base64,${plexBold}") format("truetype"); font-weight: 700; font-style: normal; }`);
+    rules.push(`@font-face { font-family: "IBM Plex Sans Arabic"; src: url("data:font/ttf;base64,${plexBold}") format("truetype"); font-weight: 800; font-style: normal; }`);
+  }
+  if (cairoBold) {
+    rules.push(`@font-face { font-family: "Cairo"; src: url("data:font/ttf;base64,${cairoBold}") format("truetype"); font-weight: 700; font-style: normal; }`);
+    rules.push(`@font-face { font-family: "Cairo"; src: url("data:font/ttf;base64,${cairoBold}") format("truetype"); font-weight: 800; font-style: normal; }`);
+  }
+  const css = rules.join("\n");
+  if (css) cachedFontCss = css;
+  return css;
+}
+
+async function injectEmbeddedFonts(html: string): Promise<string> {
+  if (html.includes('id="embedded-app-fonts"')) return html;
+  const css = await getEmbeddedFontCss();
+  if (!css) return html;
+  const styleTag = `<style id="embedded-app-fonts">\n${css}\n</style>`;
+  if (html.includes("</head>")) {
+    return html.replace("</head>", `${styleTag}\n</head>`);
+  }
+  return `${styleTag}\n${html}`;
+}
+
 export async function printHtml(html: string): Promise<PrintResult> {
   try {
-    await Print.printAsync({ html });
+    const finalHtml = await injectEmbeddedFonts(html);
+    await Print.printAsync({ html: finalHtml });
     return { success: true };
   } catch (e: any) {
     return { success: false, error: String(e) };
@@ -98,7 +158,8 @@ export async function shareHtmlAsPdf(
   fileName: string
 ): Promise<PrintResult> {
   try {
-    const { uri } = await Print.printToFileAsync({ html });
+    const finalHtml = await injectEmbeddedFonts(html);
+    const { uri } = await Print.printToFileAsync({ html: finalHtml });
     const can = await Sharing.isAvailableAsync();
     if (!can) return { success: false, error: "المشاركة غير متوفرة" };
     await Sharing.shareAsync(uri, {
@@ -387,9 +448,10 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
     font-size: 12.5px;
     line-height: 1.5;
   }
-  .page { position: relative; padding: 14mm 15mm 12mm 15mm; }
+  .page { position: relative; padding: 14mm 15mm 12mm 15mm; min-height: 295mm; display: flex; flex-direction: column; }
   .corner-decor { position: fixed; top: 0; left: 0; width: 248px; height: 164px; pointer-events: none; z-index: 0; }
-  .content { position: relative; z-index: 1; }
+  .content { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; }
+  .page-footer-anchor { margin-top: auto; padding-top: 14px; page-break-inside: avoid; break-inside: avoid; }
 
   .header-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
   .header-table td { vertical-align: middle; padding: 0; }
@@ -398,7 +460,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   .v-sep { width: 1px; height: 92px; background: #C5D1DE; margin: 0 auto; }
   .logo-cell { width: 42%; text-align: center; }
   .company-name { font-size: 23px; font-weight: 800; color: #102338; line-height: 1.25; }
-  .company-sub { font-size: 12px; font-weight: 700; color: #C2410C; margin-top: 3px; margin-bottom: 9px; }
+  .company-sub { display: inline-block; font-size: 12px; font-weight: 700; color: #C2410C; margin-top: 3px; margin-bottom: 9px; padding-bottom: 5px; border-bottom: 1.8px solid #1C3854; }
   .contact-item { font-size: 11.8px; font-weight: 600; color: #244667; margin-top: 4px; }
   .c-icon { display: inline-block; vertical-align: -2px; margin-left: 7px; }
   .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
@@ -752,6 +814,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
         </tr>
       </table>
 
+      <div class="page-footer-anchor">
       <table class="thanks-table">
         <tr>
           <td style="width: 36%;"><div class="thanks-line"></div></td>
@@ -778,6 +841,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
           </td>
         </tr>
       </table>
+      </div>
     </div>
   </div>
 </body>
