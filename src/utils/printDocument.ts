@@ -5,6 +5,38 @@ import * as FileSystem from "expo-file-system/legacy";
 import { getSettings } from "./getSettings";
 import { getLogoBase64 } from "./logoBase64";
 
+function buildInvoiceQrSvg(payload: string, px = 86): string {
+  try {
+    const QRCore = require("qrcode/lib/core/qrcode");
+    const qr = QRCore.create(payload, { errorCorrectionLevel: "M" });
+    const size = qr.modules.size;
+    const pad = 2;
+    let d = "";
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (qr.modules.get(r, c)) d += `M${c + pad},${r + pad}h1v1h-1z`;
+      }
+    }
+    const vb = size + pad * 2;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges"><rect width="${vb}" height="${vb}" fill="#FFFFFF"/><path d="${d}" fill="#102338"/></svg>`;
+  } catch {
+    return "";
+  }
+}
+
+function buildInvoiceQrPayload(s: any, data: InvoicePrintData, dateStr: string): string {
+  return [
+    `الشركة: ${s.companyNameAr || "فلوكس"}`,
+    `الفاتورة: ${data.invoiceNo}`,
+    `التاريخ: ${dateStr}`,
+    `الطرف: ${data.partyName}`,
+    `الإجمالي: ${fmtMoney(data.total)} ${data.currencyCode}`,
+    s.taxNumber ? `الرقم الضريبي: ${s.taxNumber}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export type PrintResult = { success: boolean; error?: string };
 
 function escHtml(v: unknown): string {
@@ -48,6 +80,8 @@ function baseStyles() {
             padding-bottom: 14px; border-bottom: 2px solid #F97316; margin-bottom: 18px; }
   .brand { font-size: 24px; font-weight: 800; color: #102338; letter-spacing: 0.3px; }
   .brand-sub { display: inline-block; font-size: 15px; color: #C2410C; font-weight: 700; margin-top: 2px; padding-bottom: 5px; margin-bottom: 6px; border-bottom: 1.8px solid #1C3854; }
+  .brand-desc { font-size: 14px; color: #1C3854; font-weight: 700; margin-top: 2px; margin-bottom: 4px; }
+  .qr-box { margin-top: 16px; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #C5D1DE; border-radius: 10px; background: #FAFBFD; page-break-inside: avoid; }
   .company-info { font-size: 15px; color: #5E7A99; margin-top: 4px; line-height: 1.5; }
   .doc-title { font-size: 22px; font-weight: 800; color: #102338; }
   .meta { font-size: 15px; color: #244667; margin-top: 5px; font-weight: 700; }
@@ -191,6 +225,7 @@ async function buildHeaderBlock(docTitle: string, docNumber: string, dateStr: st
       <div>
         <div class="brand">${escHtml(s.companyNameAr || "حلول النظافة العصرية")}</div>
         ${s.companyNameEn ? `<div class="brand-sub">${escHtml(s.companyNameEn)}</div>` : ""}
+        ${s.companyDescription?.trim() ? `<div class="brand-desc">${escHtml(s.companyDescription.trim())}</div>` : ""}
         <div class="company-info">${contactLines.join("<br/>")}</div>
       </div>
       <div style="text-align:left;">
@@ -239,7 +274,7 @@ export type InvoicePrintData = {
 export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> {
   if (data.template === "modern") return buildModernInvoiceHtml(data);
   const s = await getSettings();
-  const docTitle = data.type === "sales" ? "فاتورة مبيعات" : "فاتورة مشتريات";
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
   const dateStr = fmtDocDate(data.createdAt);
   const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
   const paymentClass = data.paymentType === "cash" ? "badge-cash" : "badge-credit";
@@ -323,6 +358,8 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
     </div>
 
     ${cleanNotes ? `<div class="notes"><strong>ملاحظات:</strong> ${escHtml(cleanNotes)}</div>` : ""}
+    ${s.showQR ? (() => { const svg = buildInvoiceQrSvg(buildInvoiceQrPayload(s, data, dateStr), 86); return svg ? `<div class="qr-box">${svg}<div><div style="font-weight:800;color:#102338;font-size:14px;">رمز التحقق الإلكتروني (QR)</div><div style="font-size:12px;color:#5E7A99;">امسح الرمز للتحقق من بيانات الفاتورة رقم ${escHtml(data.invoiceNo)}</div></div></div>` : ""; })() : ""}
+    ${s.showSignatures ? `<div class="signature"><div class="line">${escHtml(s.signatureRight || "ختم الشركة وتوقيع المسؤول")}</div><div class="line">${escHtml(s.signatureLeft || "توقيع المستلم")}</div></div>` : ""}
 
     <div class="footer">${escHtml(s.invoiceFooterText || s.companyNameAr || "حلول النظافة العصرية")}</div>
   </body>
@@ -333,7 +370,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   const s = await getSettings();
   const logo = s.showLogo ? await getLogoBase64() : null;
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
-  const docTitle = data.type === "sales" ? "فاتورة مبيعات" : "فاتورة مشتريات";
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
   const partySectionTitle = data.type === "sales" ? "بيانات العميل" : "بيانات المورد";
   const partyNameLabel = data.type === "sales" ? "اسم العميل :" : "اسم المورد :";
   const dateStr = fmtDocDate(data.createdAt);
@@ -390,6 +427,11 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   if (s.taxNumber) {
     contactItems.push(`<div class="contact-item">
       <span>الرقم الضريبي: <span class="ltr">${escHtml(s.taxNumber)}</span></span>
+    </div>`);
+  }
+  if (s.commercialRegister) {
+    contactItems.push(`<div class="contact-item">
+      <span>السجل التجاري: <span class="ltr">${escHtml(s.commercialRegister)}</span></span>
     </div>`);
   }
 
@@ -461,6 +503,8 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   .logo-cell { width: 42%; text-align: center; }
   .company-name { font-size: 23px; font-weight: 800; color: #102338; line-height: 1.25; }
   .company-sub { display: inline-block; font-size: 12px; font-weight: 700; color: #C2410C; margin-top: 3px; margin-bottom: 9px; padding-bottom: 5px; border-bottom: 1.8px solid #1C3854; }
+  .company-desc { font-size: 12.2px; font-weight: 700; color: #1C3854; margin-top: -3px; margin-bottom: 7px; }
+  .qr-strip { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-top: 12px; padding: 8px 10px; border: 1px solid #C5D1DE; border-radius: 8px; background: #FAFBFD; page-break-inside: avoid; }
   .contact-item { font-size: 11.8px; font-weight: 600; color: #244667; margin-top: 4px; }
   .c-icon { display: inline-block; vertical-align: -2px; margin-left: 7px; }
   .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
@@ -677,6 +721,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
           <td class="company-cell">
             <div class="company-name">${escHtml(s.companyNameAr || "حلول النظافة العصرية")}</div>
             ${s.companyNameEn ? `<div class="company-sub">${escHtml(s.companyNameEn)}</div>` : ""}
+            ${s.companyDescription?.trim() ? `<div class="company-desc">${escHtml(s.companyDescription.trim())}</div>` : ""}
             ${contactItems.join("")}
           </td>
           ${logo ? `<td class="v-sep-wrap"><div class="v-sep"></div></td><td class="logo-cell"><img class="logo-img" src="${logo}" alt="logo" /></td>` : ""}
@@ -800,19 +845,20 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
         </tr>
       </table>
 
-      <table class="sig-row-grid">
+      ${s.showSignatures ? `<table class="sig-row-grid">
         <tr>
-          <td style="width: 46%;">
-            <div class="stamp-title">${escHtml(sigReceiverTitle)}</div>
-            <div class="stamp-box"></div>
-          </td>
-          <td style="width: 8%;"></td>
           <td style="width: 46%;">
             <div class="stamp-title">${escHtml(sigStampTitle)}</div>
             <div class="stamp-box"></div>
           </td>
+          <td style="width: 8%;"></td>
+          <td style="width: 46%;">
+            <div class="stamp-title">${escHtml(sigReceiverTitle)}</div>
+            <div class="stamp-box"></div>
+          </td>
         </tr>
-      </table>
+      </table>` : ""}
+      ${s.showQR ? (() => { const svg = buildInvoiceQrSvg(buildInvoiceQrPayload(s, data, dateStr), 78); return svg ? `<div class="qr-strip">${svg}<div><div style="font-size:12px;font-weight:800;color:#102338;">رمز التحقق الإلكتروني (QR)</div><div style="font-size:10.8px;color:#5E7A99;">فاتورة رقم <span class="ltr">${escHtml(data.invoiceNo)}</span> · ${escHtml(dateStr)}</div></div></div>` : ""; })() : ""}
 
       <div class="page-footer-anchor">
       <table class="thanks-table">

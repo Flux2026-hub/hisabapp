@@ -114,11 +114,13 @@ export async function buildReportPdfHtml(opts: PdfReportOptions): Promise<string
   const logo = showLogo ? await getLogoBase64() : "";
   const companyName = s.reportHeaderTitle || s.companyNameAr || "فلوكس";
   const companySub = s.companyNameEn || "";
+  const companyDesc = (s.companyDescription || "").trim();
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
   const contactParts = [
     phones ? `هاتف: ${phones}` : "",
     s.companyAddress || "",
     s.taxNumber ? `الرقم الضريبي: ${s.taxNumber}` : "",
+    s.commercialRegister ? `السجل التجاري: ${s.commercialRegister}` : "",
   ].filter(Boolean);
 
   const printedAt = `${localDateStr(new Date())} ${new Date().toLocaleTimeString("en-GB", {
@@ -232,6 +234,7 @@ export async function buildReportPdfHtml(opts: PdfReportOptions): Promise<string
       <div>
         <div class="company-name">${escHtml(companyName)}</div>
         ${companySub ? `<div class="company-sub">${escHtml(companySub)}</div>` : ""}
+        ${companyDesc ? `<div class="meta-line" style="font-weight:700;color:#1E40AF;margin-top:2px;">${escHtml(companyDesc)}</div>` : ""}
         ${contactParts.length ? `<div class="meta-line">${escHtml(contactParts.join(" · "))}</div>` : ""}
       </div>
     </div>

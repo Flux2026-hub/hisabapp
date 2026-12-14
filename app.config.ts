@@ -6,7 +6,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'hisabapp',
   version: '1.0.0',
   orientation: 'default',
-  icon: './assets/images/square-icon.png', // ✅ الأيقونة المربعة
+  icon: './assets/images/icon-main.png', // ✅ الأيقونة المربعة
   scheme: 'myapp',
   userInterfaceStyle: 'automatic',
   assetBundlePatterns: ['**/*'],
@@ -17,9 +17,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: 'com.flux.hisabapp.v3',
     adaptiveIcon: {
-      foregroundImage: './assets/images/square-icon.png',
+      foregroundImage: './assets/images/icon-adaptive-fg.png',
       backgroundColor: '#0B2545',
-      monochromeImage: './assets/images/android-icon-monochrome.png'
+      monochromeImage: './assets/images/icon-monochrome.png'
     }
   },
   web: {
@@ -40,9 +40,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-splash-screen',
       {
-        image: './assets/images/square-icon.png', // ✅ شعار شاشة الإقلاع
+        image: './assets/images/splash-logo.png',
+        imageWidth: 260,
         resizeMode: 'contain',
-        backgroundColor: '#FFFFFF' // ✅ الخلفية البيضاء
+        backgroundColor: '#FFFFFF',
+        dark: {
+          image: './assets/images/splash-logo.png',
+          backgroundColor: '#FFFFFF'
+        }
       }
     ]
   ],

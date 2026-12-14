@@ -1,10 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const STORAGE_KEY = "flux_settings_v1";
+export const SETTINGS_STORAGE_KEY = "flux_settings_v1";
 
 export type AppSettings = {
   companyNameAr: string;
   companyNameEn: string;
+  companyDescription: string;
   companyPhone1: string;
   companyPhone2: string;
   companyEmail: string;
@@ -22,11 +23,15 @@ export type AppSettings = {
   reportHeaderTitle: string;
   reportFooterText: string;
   reportShowLogo: boolean;
+  darkMode: boolean;
+  pinNavbar: boolean;
+  lightBgColor: string;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
   companyNameAr: "فلوكس",
   companyNameEn: "Flux",
+  companyDescription: "",
   companyPhone1: "",
   companyPhone2: "",
   companyEmail: "",
@@ -34,16 +39,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   companyAddress: "",
   taxNumber: "",
   commercialRegister: "",
-  invoiceHeaderTitle: "فاتورة",
+  invoiceHeaderTitle: "",
   invoiceFooterText: "شكراً لتعاملكم معنا",
   showLogo: true,
   showQR: false,
   showSignatures: true,
-  signatureRight: "توقيع المستلم",
-  signatureLeft: "توقيع البائع",
+  signatureRight: "ختم الشركة وتوقيع المسؤول",
+  signatureLeft: "توقيع المستلم",
   reportHeaderTitle: "فلوكس",
   reportFooterText: "نظام فلوكس المحاسبي",
   reportShowLogo: true,
+  darkMode: false,
+  pinNavbar: false,
+  lightBgColor: "#FFFFFF",
 };
 
 let cache: AppSettings | null = null;
@@ -51,15 +59,10 @@ let cache: AppSettings | null = null;
 export async function getSettings(): Promise<AppSettings> {
   if (cache) return cache;
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      cache = { ...DEFAULT_SETTINGS, ...parsed };
-    } else {
-      cache = DEFAULT_SETTINGS;
-    }
+    const raw = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
+    cache = raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
   } catch {
-    cache = DEFAULT_SETTINGS;
+    cache = { ...DEFAULT_SETTINGS };
   }
   return cache!;
 }
