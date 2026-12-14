@@ -19,13 +19,17 @@ export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     "Alexandria-Black": require("../assets/fonts/Alexandria-Black.ttf"),
     "Alexandria-Regular": require("../assets/fonts/Alexandria-Regular.ttf"),
-    "CodecBold": require("../assets/fonts/Codec-Bold.ttf"),
+    "IBMPlexSansArabic": require("../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
+    "IBMPlexSansArabic-Bold": require("../assets/fonts/IBMPlexSansArabic-Bold.ttf"),
+    "Cairo": require("../assets/fonts/Cairo-Regular.ttf"),
+    "Cairo-Bold": require("../assets/fonts/Cairo-Bold.ttf"),
+    "CodecBold": require("../assets/fonts/Cairo-Bold.ttf"),
   });
 
   const [ready, setReady] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
-  
+
   const isProcessingRef = useRef(false);
 
   useEffect(() => {
@@ -51,7 +55,7 @@ export default function RootLayout() {
     (async () => {
       try {
         await initializeLocalDatabase();
-        
+
         // ✅ تم تعطيل إعادة ترقيم أكواد العملاء التلقائية لحماية الأكواد الحقيقية من التغيير أو التكرار
 
         const session = await isSessionActive();
@@ -59,7 +63,6 @@ export default function RootLayout() {
 
         runAutoBackup().catch(console.error);
         checkAndSendAutoBackup().catch(console.error);
-
         fetchCommands();
         startPolling();
 

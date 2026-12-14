@@ -34,7 +34,7 @@ function baseStyles() {
   @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; box-shadow: none !important; }
   body {
-    font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "IBM Plex Sans Arabic", "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
     direction: rtl; text-align: right; color: #102338;
     font-size: 16px; margin: 0; padding: 0; line-height: 1.6;
   }
@@ -133,7 +133,7 @@ async function buildHeaderBlock(docTitle: string, docNumber: string, dateStr: st
         <div class="company-info">${contactLines.join("<br/>")}</div>
       </div>
       <div style="text-align:left;">
-        ${logo ? `<img src="${logo}" style="height:68px; object-fit:contain; display:block; margin-right:auto; margin-bottom:8px;" />` : ""}
+        ${logo ? `<img src="${logo}" style="height:78px; object-fit:contain; display:block; margin-right:auto; margin-bottom:8px;" />` : ""}
         <div class="doc-title">${escHtml(docTitle)}</div>
         <div class="meta">رقم: ${escHtml(docNumber)}</div>
         <div class="meta">التاريخ: ${escHtml(dateStr)}</div>
@@ -289,15 +289,16 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   const sigReceiverTitle = s.signatureLeft || "توقيع المستلم";
   const footerThanks = s.invoiceFooterText || "شكراً لثقتكم بنا";
 
-  const cornerSvg = `<svg class="corner-decor" width="210" height="145" viewBox="0 0 210 145" xmlns="http://www.w3.org/2000/svg">
-    <g fill="#F97316" opacity="0.16">
-      <circle cx="16" cy="96" r="2.0"/><circle cx="28" cy="84" r="1.8"/><circle cx="42" cy="72" r="1.6"/><circle cx="58" cy="60" r="1.4"/><circle cx="76" cy="50" r="1.2"/>
-      <circle cx="14" cy="112" r="1.7"/><circle cx="26" cy="100" r="1.5"/><circle cx="40" cy="88" r="1.3"/><circle cx="56" cy="76" r="1.1"/>
-      <circle cx="12" cy="126" r="1.3"/><circle cx="24" cy="114" r="1.1"/>
+  const cornerSvg = `<svg class="corner-decor" width="248" height="164" viewBox="0 0 248 164" xmlns="http://www.w3.org/2000/svg">
+    <g fill="#F97316" opacity="0.28">
+      <circle cx="18" cy="108" r="2.4"/><circle cx="32" cy="94" r="2.2"/><circle cx="48" cy="80" r="1.9"/><circle cx="66" cy="67" r="1.7"/><circle cx="86" cy="56" r="1.5"/>
+      <circle cx="16" cy="125" r="2.1"/><circle cx="30" cy="111" r="1.8"/><circle cx="46" cy="97" r="1.6"/><circle cx="64" cy="84" r="1.4"/><circle cx="82" cy="73" r="1.2"/>
+      <circle cx="14" cy="141" r="1.7"/><circle cx="28" cy="127" r="1.5"/><circle cx="44" cy="113" r="1.3"/><circle cx="60" cy="101" r="1.1"/>
     </g>
-    <path d="M0,0 L188,0 C128,8 34,20 0,92 Z" fill="#F2F5F8"/>
-    <path d="M0,0 L166,0 C110,6 24,16 0,76 Z" fill="#FFEDD5"/>
-    <path d="M0,0 L146,0 C94,4 18,12 0,58 Z" fill="#F97316" opacity="0.88"/>
+    <path d="M0,0 L236,0 C162,12 46,28 0,118 Z" fill="#E6EEF6" opacity="0.95"/>
+    <path d="M0,0 L204,0 C138,10 34,22 0,98 Z" fill="#FED7AA" opacity="0.92"/>
+    <path d="M0,0 L174,0 C114,7 24,16 0,74 Z" fill="#F97316" opacity="0.92"/>
+    <path d="M0,96 C36,28 134,12 222,0" fill="none" stroke="#F97316" stroke-width="1.6" stroke-opacity="0.34"/>
   </svg>`;
 
   const contactItems: string[] = [];
@@ -377,7 +378,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; box-shadow: none !important; }
   body {
-    font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "IBM Plex Sans Arabic", "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
     direction: rtl;
     color: #102338;
     background: #FFFFFF;
@@ -387,7 +388,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
     line-height: 1.5;
   }
   .page { position: relative; padding: 14mm 15mm 12mm 15mm; }
-  .corner-decor { position: fixed; top: 0; left: 0; z-index: 0; }
+  .corner-decor { position: fixed; top: 0; left: 0; width: 248px; height: 164px; pointer-events: none; z-index: 0; }
   .content { position: relative; z-index: 1; }
 
   .header-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
@@ -401,7 +402,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
   .contact-item { font-size: 11.8px; font-weight: 600; color: #244667; margin-top: 4px; }
   .c-icon { display: inline-block; vertical-align: -2px; margin-left: 7px; }
   .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
-  .logo-img { height: 94px; max-width: 215px; width: auto; object-fit: contain; }
+  .logo-img { height: 108px; max-width: 248px; width: auto; object-fit: contain; }
 
   .meta-band { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
   .meta-band > tbody > tr > td { vertical-align: middle; padding: 0; }
