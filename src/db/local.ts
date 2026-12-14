@@ -154,6 +154,8 @@ export async function initializeLocalDatabase() {
     { id: 'acc-1102', code: '1102', name: 'البنك', type: 'asset', parent: '11' },
     { id: 'acc-1103', code: '1103', name: 'العملاء (مدينون)', type: 'asset', parent: '11' },
     { id: 'acc-1104', code: '1104', name: 'المخزون', type: 'asset', parent: '11' },
+    { id: 'acc-110401', code: '110401', name: 'مخزون مواد خام / تحت التشغيل', type: 'asset', parent: '1104' },
+    { id: 'acc-110402', code: '110402', name: 'مخزون إنتاج تام', type: 'asset', parent: '1104' },
     { id: 'acc-1105', code: '1105', name: 'مصروفات مدفوعة مقدماً', type: 'asset', parent: '11' },
     { id: 'acc-12', code: '12', name: 'الأصول الثابتة', type: 'asset', parent: '1' },
     { id: 'acc-1201', code: '1201', name: 'معدات وآلات', type: 'asset', parent: '12' },
