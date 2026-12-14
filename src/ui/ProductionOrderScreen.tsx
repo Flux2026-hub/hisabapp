@@ -164,6 +164,48 @@ export default function ProductionOrderScreen({ onBack }: { onBack: () => void }
               `INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'production', ?, ?, 'wh-final', 'production_output', ?, 0, ?, 0, ?, ?)`,
               [newId(), selectedFinished.id, selectedFinished.id, qtyNum, qtyNum, unitProdCost, now]
             );
+
+            // 3) توليد قيد يومية تلقائي متوازن مع فصل حساب المواد الخام عن المخزون التام
+            if (totalProductionCost > 0) {
+              const defAcc: any = await sqlite.getFirstAsync(
+                "SELECT inventory_account FROM default_accounts WHERE id = 'default' LIMIT 1"
+              );
+              const fallbackCode = (defAcc?.inventory_account && String(defAcc.inventory_account).trim()) || "1104";
+              const fallbackRow: any = await sqlite.getFirstAsync(
+                "SELECT code, name FROM accounts WHERE code = ? LIMIT 1",
+                [fallbackCode]
+              );
+              const fallbackName = fallbackRow?.name || "المخزون";
+
+              const rawAcc: any = await sqlite.getFirstAsync(
+                "SELECT code, name FROM accounts WHERE code IN ('110401', '1104-1', '110501') OR name LIKE '%مواد خام%' OR name LIKE '%تحت التشغيل%' LIMIT 1"
+              );
+              const finAcc: any = await sqlite.getFirstAsync(
+                "SELECT code, name FROM accounts WHERE code IN ('110402', '1104-2', '110502') OR name LIKE '%مخزون تام%' OR name LIKE '%إنتاج تام%' OR name LIKE '%منتجات تامة%' LIMIT 1"
+              );
+
+              const creditCode = rawAcc?.code || fallbackCode;
+              const creditName = rawAcc?.name || fallbackName;
+              const debitCode = finAcc?.code || fallbackCode;
+              const debitName = finAcc?.name || fallbackName;
+
+              const entryId = newId();
+              const entryNo = `JE-PRD-${Date.now().toString().slice(-6)}`;
+              const desc = `قيد أمر إنتاج ${qtyNum} ${selectedFinished.unit} من «${selectedFinished.name}»`;
+
+              await sqlite.runAsync(
+                `INSERT INTO journal_entries (id, entry_no, description, total_debit, total_credit, currency_code, exchange_rate, source_type, source_id, created_at) VALUES (?, ?, ?, ?, ?, 'YER', 1, 'production', ?, ?)`,
+                [entryId, entryNo, desc, totalProductionCost, totalProductionCost, selectedFinished.id, now]
+              );
+              await sqlite.runAsync(
+                `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, line_desc) VALUES (?, ?, ?, ?, 'YER', 1, ?, 0, ?, 0, ?)`,
+                [newId(), entryId, debitCode, debitName, totalProductionCost, totalProductionCost, `إضافة إنتاج تام: ${selectedFinished.name}`]
+              );
+              await sqlite.runAsync(
+                `INSERT INTO journal_lines (id, entry_id, account_code, account_name, currency_code, exchange_rate, debit, credit, foreign_debit, foreign_credit, line_desc) VALUES (?, ?, ?, ?, 'YER', 1, 0, ?, 0, ?, ?)`,
+                [newId(), entryId, creditCode, creditName, totalProductionCost, totalProductionCost, `صرف مواد خام لإنتاج: ${selectedFinished.name}`]
+              );
+            }
           });
 
             Alert.alert("تم الإنتاج بنجاح", `تم إنتاج ${qtyNum} ${selectedFinished.unit} من «${selectedFinished.name}»`);
