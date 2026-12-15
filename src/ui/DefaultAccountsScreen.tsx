@@ -1,47 +1,77 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { getDefaultAccounts, saveDefaultAccounts, listAccounts } from "../sync/accounting";
 import { useTheme } from "./ThemeContext";
 
-type Account = { code: string; name: string; accountType?: string; account_type?: string };
-type FieldKey = "inventoryAccount" | "salesRevenueAccount" | "cogsAccount" | "commissionAccount" | "customerAccount" | "supplierAccount" | "purchaseAccount" | "salesReturnAccount" | "purchaseReturnAccount";
-type Field = { key: FieldKey; title: string; allowed: string[] };
+type Account = { code: string; name: string; accountType?: string; account_type?: string; parentCode?: string | null; parent_code?: string | null };
+type FieldKey =
+  | "rawInventoryAccount"
+  | "finishedInventoryAccount"
+  | "inventoryAccount"
+  | "purchaseAccount"
+  | "purchaseReturnAccount"
+  | "salesRevenueAccount"
+  | "salesReturnAccount"
+  | "cogsAccount"
+  | "commissionAccount"
+  | "customerAccount"
+  | "supplierAccount";
+type Field = { key: FieldKey; title: string; allowed: string[]; allowParent?: boolean };
 
 const FIELDS: Field[] = [
-  { key: "inventoryAccount", title: "حساب المخزون", allowed: ["asset"] },
-  { key: "salesRevenueAccount", title: "حساب إيرادات المبيعات", allowed: ["revenue"] },
-  { key: "cogsAccount", title: "حساب تكلفة المبيعات", allowed: ["expense"] },
-  { key: "commissionAccount", title: "حساب عمولات المناديب", allowed: ["expense"] },
-  { key: "customerAccount", title: "حساب العملاء", allowed: ["asset"] },
-  { key: "supplierAccount", title: "حساب الموردين", allowed: ["liability"] },
+  { key: "rawInventoryAccount", title: "حساب مخزون المواد الخام / تحت التشغيل (الإنتاج)", allowed: ["asset"] },
+  { key: "finishedInventoryAccount", title: "حساب مخزون الإنتاج التام (الإنتاج والمبيعات)", allowed: ["asset"] },
+  { key: "inventoryAccount", title: "حساب المخزون العام (احتياطي)", allowed: ["asset"] },
   { key: "purchaseAccount", title: "حساب المشتريات", allowed: ["asset", "expense"] },
-  { key: "salesReturnAccount", title: "حساب مردودات المبيعات", allowed: ["revenue", "expense"] },
   { key: "purchaseReturnAccount", title: "حساب مردودات المشتريات", allowed: ["asset", "expense", "revenue"] },
+  { key: "salesRevenueAccount", title: "حساب إيرادات المبيعات", allowed: ["revenue"] },
+  { key: "salesReturnAccount", title: "حساب مردودات المبيعات", allowed: ["revenue", "expense"] },
+  { key: "cogsAccount", title: "حساب تكلفة المبيعات (COGS)", allowed: ["expense"] },
+  { key: "commissionAccount", title: "حساب عمولات المناديب", allowed: ["expense"] },
+  { key: "customerAccount", title: "حساب العملاء", allowed: ["asset"], allowParent: true },
+  { key: "supplierAccount", title: "حساب الموردين", allowed: ["liability"], allowParent: true },
 ];
+
+const EMPTY_MAP: Record<FieldKey, string> = {
+  rawInventoryAccount: "",
+  finishedInventoryAccount: "",
+  inventoryAccount: "",
+  purchaseAccount: "",
+  purchaseReturnAccount: "",
+  salesRevenueAccount: "",
+  salesReturnAccount: "",
+  cogsAccount: "",
+  commissionAccount: "",
+  customerAccount: "",
+  supplierAccount: "",
+};
 
 export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [values, setValues] = useState<Record<FieldKey, string>>({
-    inventoryAccount: "", salesRevenueAccount: "", cogsAccount: "", commissionAccount: "",
-    customerAccount: "", supplierAccount: "", purchaseAccount: "", salesReturnAccount: "", purchaseReturnAccount: "",
-  });
-  const [labels, setLabels] = useState<Record<FieldKey, string>>({
-    inventoryAccount: "", salesRevenueAccount: "", cogsAccount: "", commissionAccount: "",
-    customerAccount: "", supplierAccount: "", purchaseAccount: "", salesReturnAccount: "", purchaseReturnAccount: "",
-  });
+  const [values, setValues] = useState<Record<FieldKey, string>>({ ...EMPTY_MAP });
+  const [labels, setLabels] = useState<Record<FieldKey, string>>({ ...EMPTY_MAP });
   const [saving, setSaving] = useState(false);
   const [showPicker, setShowPicker] = useState<FieldKey | null>(null);
   const [searchText, setSearchText] = useState("");
+
+  const parentCodes = useMemo(() => {
+    const set = new Set<string>();
+    for (const acc of accounts) {
+      const p = acc.parentCode ?? acc.parent_code;
+      if (p) set.add(String(p));
+    }
+    return set;
+  }, [accounts]);
 
   const load = async () => {
     try {
       const accs = (await listAccounts()) as Account[];
       setAccounts(accs || []);
       const defaults: any = await getDefaultAccounts();
-      const nextValues = { ...values };
-      const nextLabels = { ...labels };
+      const nextValues = { ...EMPTY_MAP };
+      const nextLabels = { ...EMPTY_MAP };
       for (const field of FIELDS) {
         const code = String(defaults?.[field.key] || "");
         nextValues[field.key] = code;
@@ -78,6 +108,8 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
     const query = searchText.trim().toLowerCase();
     const filtered = accounts.filter((account) => {
       const type = account.accountType || account.account_type || "";
+      const isParent = parentCodes.has(String(account.code));
+      if (isParent && !field.allowParent) return false;
       const textMatch = !query || `${account.code} ${account.name}`.toLowerCase().includes(query);
       return textMatch && field.allowed.includes(type);
     });
@@ -86,7 +118,7 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
         <Text style={[styles.label, { color: colors.textMuted }]}>{field.title}</Text>
         <TextInput
           style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
-          value={isShowing ? searchText : labels[field.key]}
+          value={isShowing ? searchText : (labels[field.key] ? `${labels[field.key]} (${values[field.key]})` : "")}
           onChangeText={(text) => { setSearchText(text); setShowPicker(field.key); }}
           onFocus={() => { setSearchText(""); setShowPicker(field.key); }}
           onBlur={() => setTimeout(() => setShowPicker(null), 200)}
@@ -97,7 +129,7 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
         {isShowing && (
           <ScrollView style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
             {filtered.length === 0 ? (
-              <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد حسابات مناسبة</Text>
+              <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد حسابات تفصيلية مناسبة</Text>
             ) : filtered.map((account) => (
               <Pressable key={account.code} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => {
                 setValues((current) => ({ ...current, [field.key]: account.code }));
@@ -121,7 +153,7 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
         <Pressable style={styles.back} onPress={onBack}><Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text></Pressable>
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>الحسابات الافتراضية</Text>
-        <Text style={[styles.hint, { color: colors.textMuted }]}>اربط كل وظيفة محاسبية بحساب موجود في دليل الحسابات. لا يمكن حفظ الإعدادات ناقصة.</Text>
+        <Text style={[styles.hint, { color: colors.textMuted }]}>اربط كل وظيفة محاسبية بحساب تفصيلي موجود في دليل الحسابات لضمان توازن المشتريات والإنتاج والمبيعات.</Text>
         {FIELDS.map(renderPicker)}
         <Pressable style={[styles.primary, { backgroundColor: colors.orange }]} onPress={save} disabled={saving}>
           <Text style={styles.primaryText}>{saving ? "جارٍ التحقق والحفظ..." : "حفظ الربط"}</Text>

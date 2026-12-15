@@ -26,14 +26,20 @@ type PLItem = {
   isCogs: boolean;
 };
 
-const isCogsAccount = (code: string, name: string): boolean => {
+const isCogsAccount = (code: string, name: string, configuredCogsCode?: string | null): boolean => {
   const c = String(code || "").trim();
+  const cfg = String(configuredCogsCode || "").trim();
   const n = String(name || "").toLowerCase();
+  if (cfg && (c === cfg || (cfg.length >= 4 && c.startsWith(cfg)))) {
+    return true;
+  }
   return (
-    c.startsWith("51") ||
+    c === "5101" ||
+    c.startsWith("5101") ||
     n.includes("تكلفة المبيعات") ||
     n.includes("تكلفة البضاعة") ||
     n.includes("تكلفة الإنتاج") ||
+    n.includes("تكلفة الانتاج") ||
     n.includes("cogs")
   );
 };
@@ -52,6 +58,8 @@ export default function ProfitLossReport({ onBack }: { onBack: () => void }) {
       if (from > to) throw new Error("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
       const base: any = await sqlite.getFirstAsync("SELECT code, symbol FROM currencies WHERE is_base = 1 LIMIT 1");
       setBaseCode(String(base?.code || base?.symbol || "YER"));
+      const defAcc: any = await sqlite.getFirstAsync("SELECT cogs_account FROM default_accounts WHERE id = 'default' LIMIT 1");
+      const configuredCogsCode = defAcc?.cogs_account ? String(defAcc.cogs_account).trim() : null;
 
       const rows: any[] = await sqlite.getAllAsync(
         `SELECT a.code, a.name, a.account_type,
@@ -79,7 +87,7 @@ export default function ProfitLossReport({ onBack }: { onBack: () => void }) {
             account_type: (isRev ? "revenue" : "expense") as "revenue" | "expense",
             amount,
             isContra: amount < -0.005,
-            isCogs: !isRev && isCogsAccount(String(r.code), String(r.name || "")),
+            isCogs: !isRev && isCogsAccount(String(r.code), String(r.name || ""), configuredCogsCode),
           };
         })
         .filter((it) => Math.abs(it.amount) > 0.004);

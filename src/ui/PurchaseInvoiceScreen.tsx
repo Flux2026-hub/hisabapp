@@ -117,7 +117,9 @@ export default function PurchaseInv({ onBack }: { onBack: () => void }) {
     try {
       await sqlite.withTransactionAsync(async () => {
       const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
-      if (!inv) return Alert.alert("خطأ", "الفاتورة غير موجودة");
+      if (!inv) throw new Error("الفاتورة غير موجودة");
+      const retCheck: any = await sqlite.getFirstAsync("SELECT COUNT(*) as cnt FROM purchase_returns WHERE invoice_id = ?", [invoiceId]);
+      if ((Number(retCheck?.cnt) || 0) > 0) throw new Error("لا يمكن حذف الفاتورة لوجود مرتجعات مشتريات مرتبطة بها");
       const invLines: any = await sqlite.getAllAsync("SELECT * FROM invoice_lines WHERE invoice_id = ?", [invoiceId]);
       const now = Date.now();
       const rate = Number(inv.exchange_rate) || 1;
@@ -149,6 +151,8 @@ export default function PurchaseInv({ onBack }: { onBack: () => void }) {
         try {
           const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
           if (!inv) return;
+          const retCheck: any = await sqlite.getFirstAsync("SELECT COUNT(*) as cnt FROM purchase_returns WHERE invoice_id = ?", [invoiceId]);
+          if ((Number(retCheck?.cnt) || 0) > 0) { Alert.alert("غير مسموح بالتعديل", "لا يمكن تعديل الفاتورة لوجود مرتجعات مشتريات مرتبطة بها."); return; }
           const invLines: any = await sqlite.getAllAsync(`SELECT l.*, i.name as item_name, i.sku as item_sku, i.unit as item_unit FROM invoice_lines l LEFT JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ?`, [invoiceId]);
           const oldSupplier = suppliers.find((s) => s.id === inv.party_id);
           const oldCurrency = currencies.find((c) => c.code === inv.currency_code);

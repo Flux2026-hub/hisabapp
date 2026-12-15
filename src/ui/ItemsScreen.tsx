@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
+import { deleteItem } from "../sync/accounting";
 import { useTheme } from "./ThemeContext"; // 🚀 استدعاء مركز الألوان
 
 type Row = any;
@@ -115,7 +116,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce }: { on
       { text: "إلغاء", style: "cancel" },
       { text: "حذف", style: "destructive", onPress: async () => {
           try {
-            await sqlite.runAsync("DELETE FROM items WHERE id = ?", [r.id]);
+            await deleteItem(r.id);
             await load();
             if (editingId === r.id) clearForm();
           } catch (e) { Alert.alert("تعذر الحذف", String(e)); }

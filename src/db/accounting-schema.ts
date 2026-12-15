@@ -16,6 +16,8 @@ export const accountTransfers = sqliteTable("account_transfers", { id:text("id")
 export const defaultAccounts = sqliteTable("default_accounts", {
   id: text("id").primaryKey(),
   inventoryAccount: text("inventory_account"),
+  rawInventoryAccount: text("raw_inventory_account"),
+  finishedInventoryAccount: text("finished_inventory_account"),
   salesRevenueAccount: text("sales_revenue_account"),
   cogsAccount: text("cogs_account"),
   commissionAccount: text("commission_account"),

@@ -12,6 +12,7 @@ type PostingLine = {
   partyType?: string;
   partyId?: string | null;
   partyName?: string | null;
+  lineDesc?: string | null;
 };
 
 type Source = {
@@ -53,12 +54,24 @@ export async function replaceJournalPosting(source: Source, lines: PostingLine[]
     await sqlite.runAsync(
       `INSERT INTO journal_lines
         (id, entry_id, account_code, account_name, currency_code, exchange_rate,
-         debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id(), entryId, line.accountCode, line.accountName, line.currencyCode || null,
-        Number(line.exchangeRate || 1), Number(line.debit || 0), Number(line.credit || 0),
-        Number(line.foreignDebit || 0), Number(line.foreignCredit || 0), line.partyType || null,
-        line.partyId || null, line.partyName || null]
+         debit, credit, foreign_debit, foreign_credit, party_type, party_id, party_name, line_desc)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id(),
+        entryId,
+        line.accountCode,
+        line.accountName,
+        line.currencyCode || null,
+        Number(line.exchangeRate || 1),
+        Number(line.debit || 0),
+        Number(line.credit || 0),
+        Number(line.foreignDebit || 0),
+        Number(line.foreignCredit || 0),
+        line.partyType || null,
+        line.partyId || null,
+        line.partyName || null,
+        line.lineDesc || null,
+      ]
     );
   }
 
@@ -85,6 +98,22 @@ async function getAccount(code: string | null | undefined) {
   return await sqlite.getFirstAsync<any>("SELECT code, name FROM accounts WHERE code = ?", [code]);
 }
 
+async function isAggregateAccount(code: string): Promise<boolean> {
+  const child = await sqlite.getFirstAsync<any>("SELECT 1 as x FROM accounts WHERE parent_code = ? LIMIT 1", [code]);
+  return !!child;
+}
+
+async function resolveFirstDetailAccount(codes: Array<string | null | undefined>) {
+  let fallback: any = null;
+  for (const code of codes) {
+    const acc = await getAccount(code);
+    if (!acc) continue;
+    if (!fallback) fallback = acc;
+    if (!(await isAggregateAccount(acc.code))) return acc;
+  }
+  return fallback;
+}
+
 function requirePostingAccount(account: any, message: string) {
   if (!account) throw new Error(message);
   return account;
@@ -109,12 +138,15 @@ export async function postSalesInvoice(sourceId: string, customerId: string | nu
   requirePostingAccount(revenue, "الحساب الافتراضي لإيرادات المبيعات غير مضبوط");
   requirePostingAccount(debitAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب العميل غير موجود");
   const lines: PostingLine[] = [
-      { accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 },
-      { accountCode: revenue.code, accountName: revenue.name, debit: 0, credit: totalBase },
-    ];
+    { accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 },
+    { accountCode: revenue.code, accountName: revenue.name, debit: 0, credit: totalBase },
+  ];
   if (cogsTotal > 0) {
     const cogs = requirePostingAccount(await getAccount(defaults?.cogs_account), "الحساب الافتراضي لتكلفة المبيعات غير مضبوط");
-    const inventory = requirePostingAccount((await getAccount("110402")) || (await getAccount(defaults?.inventory_account)), "الحساب الافتراضي للمخزون غير مضبوط");
+    const inventory = requirePostingAccount(
+      await resolveFirstDetailAccount([defaults?.finished_inventory_account, "110402", defaults?.inventory_account]),
+      "الحساب الافتراضي لمخزون الإنتاج التام غير مضبوط"
+    );
     lines.push({ accountCode: cogs.code, accountName: cogs.name, debit: cogsTotal, credit: 0 });
     lines.push({ accountCode: inventory.code, accountName: inventory.name, debit: 0, credit: cogsTotal });
   }
@@ -135,13 +167,84 @@ export async function postPurchaseInvoice(sourceId: string, supplierId: string |
   const creditAccount = cashboxId
     ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
     : await resolvePartyAccount("supplier", supplierId, defaults?.supplier_account);
-  const debit = await getAccount(defaults?.purchase_account || defaults?.inventory_account);
+  const debit = await resolveFirstDetailAccount([
+    defaults?.purchase_account,
+    defaults?.raw_inventory_account,
+    "110401",
+    defaults?.inventory_account,
+  ]);
   if (totalBase <= 0) throw new Error("قيمة فاتورة المشتريات يجب أن تكون أكبر من صفر");
-  requirePostingAccount(debit, "الحساب الافتراضي للمشتريات أو المخزون غير مضبوط");
+  requirePostingAccount(debit, "الحساب الافتراضي للمشتريات أو مخزون المواد الخام غير مضبوط");
   requirePostingAccount(creditAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب المورد غير موجود");
   return replaceJournalPosting(
     { sourceType: "purchase_invoice", sourceId, description: "قيد فاتورة مشتريات", createdAt },
-    [{ accountCode: debit.code, accountName: debit.name, debit: totalBase, credit: 0 }, { accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase }]
+    [
+      { accountCode: debit.code, accountName: debit.name, debit: totalBase, credit: 0 },
+      { accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase },
+    ]
+  );
+}
+
+export async function postProductionOrder(
+  sourceId: string,
+  finishedItemName: string,
+  qty: number,
+  unit: string,
+  totalCostBase: number,
+  createdAt: number,
+) {
+  if (!Number.isFinite(totalCostBase) || totalCostBase <= 0) return null;
+  const defaults: any = await getDefaultMapping();
+  const rawAcc = requirePostingAccount(
+    await resolveFirstDetailAccount([
+      defaults?.raw_inventory_account,
+      defaults?.purchase_account,
+      "110401",
+      defaults?.inventory_account,
+    ]),
+    "الحساب الافتراضي لمخزون المواد الخام / تحت التشغيل غير مضبوط"
+  );
+  const finAcc = requirePostingAccount(
+    await resolveFirstDetailAccount([
+      defaults?.finished_inventory_account,
+      "110402",
+      defaults?.inventory_account,
+    ]),
+    "الحساب الافتراضي لمخزون الإنتاج التام غير مضبوط"
+  );
+  const baseCur: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
+  const baseCode = String(baseCur?.code || "YER");
+  return replaceJournalPosting(
+    {
+      sourceType: "production",
+      sourceId,
+      description: `قيد أمر إنتاج ${qty} ${unit} من «${finishedItemName}»`,
+      createdAt,
+    },
+    [
+      {
+        accountCode: finAcc.code,
+        accountName: finAcc.name,
+        debit: totalCostBase,
+        credit: 0,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: totalCostBase,
+        foreignCredit: 0,
+        lineDesc: `إضافة إنتاج تام: ${finishedItemName}`,
+      },
+      {
+        accountCode: rawAcc.code,
+        accountName: rawAcc.name,
+        debit: 0,
+        credit: totalCostBase,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: 0,
+        foreignCredit: totalCostBase,
+        lineDesc: `صرف مواد خام لإنتاج: ${finishedItemName}`,
+      },
+    ]
   );
 }
 
@@ -198,12 +301,15 @@ export async function postSalesReturn(sourceId: string, customerId: string | nul
   requirePostingAccount(returnAccount, "الحساب الافتراضي لمردودات المبيعات غير مضبوط");
   requirePostingAccount(creditAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب العميل غير موجود");
   const lines: PostingLine[] = [
-      { accountCode: returnAccount.code, accountName: returnAccount.name, debit: totalBase, credit: 0 },
-      { accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase },
-    ];
+    { accountCode: returnAccount.code, accountName: returnAccount.name, debit: totalBase, credit: 0 },
+    { accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase },
+  ];
   if (returnedCostBase > 0) {
     const cogs = requirePostingAccount(await getAccount(defaults?.cogs_account), "الحساب الافتراضي لتكلفة المبيعات غير مضبوط");
-    const inventory = requirePostingAccount((await getAccount("110402")) || (await getAccount(defaults?.inventory_account)), "الحساب الافتراضي للمخزون غير مضبوط");
+    const inventory = requirePostingAccount(
+      await resolveFirstDetailAccount([defaults?.finished_inventory_account, "110402", defaults?.inventory_account]),
+      "الحساب الافتراضي لمخزون الإنتاج التام غير مضبوط"
+    );
     lines.push({ accountCode: inventory.code, accountName: inventory.name, debit: returnedCostBase, credit: 0 });
     lines.push({ accountCode: cogs.code, accountName: cogs.name, debit: 0, credit: returnedCostBase });
   }
@@ -224,13 +330,22 @@ export async function postPurchaseReturn(sourceId: string, supplierId: string | 
   const debitAccount = cashboxId
     ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
     : await resolvePartyAccount("supplier", supplierId, defaults?.supplier_account);
-  const returnAccount = await getAccount(defaults?.purchase_return_account || defaults?.purchase_account || defaults?.inventory_account);
+  const returnAccount = await resolveFirstDetailAccount([
+    defaults?.purchase_return_account,
+    defaults?.raw_inventory_account,
+    defaults?.purchase_account,
+    "110401",
+    defaults?.inventory_account,
+  ]);
   if (totalBase <= 0) throw new Error("قيمة مرتجع المشتريات يجب أن تكون أكبر من صفر");
   requirePostingAccount(debitAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب المورد غير موجود");
   requirePostingAccount(returnAccount, "الحساب الافتراضي لمردودات المشتريات غير مضبوط");
   return replaceJournalPosting(
     { sourceType: "purchase_return", sourceId, description: "قيد مرتجع مشتريات", createdAt },
-    [{ accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 }, { accountCode: returnAccount.code, accountName: returnAccount.name, debit: 0, credit: totalBase }]
+    [
+      { accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 },
+      { accountCode: returnAccount.code, accountName: returnAccount.name, debit: 0, credit: totalBase },
+    ]
   );
 }
 

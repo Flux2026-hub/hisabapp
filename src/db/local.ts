@@ -25,7 +25,7 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS account_transfers (id TEXT PRIMARY KEY NOT NULL, transfer_no TEXT NOT NULL UNIQUE, from_cashbox_id TEXT, to_cashbox_id TEXT, from_account TEXT NOT NULL, to_account TEXT NOT NULL, amount REAL NOT NULL, description TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, account_type TEXT NOT NULL, parent_code TEXT, balance REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS currencies (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, symbol TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, is_base INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS default_accounts (id TEXT PRIMARY KEY NOT NULL, inventory_account TEXT, sales_revenue_account TEXT, cogs_account TEXT, commission_account TEXT, customer_account TEXT, supplier_account TEXT, purchase_account TEXT, sales_return_account TEXT, purchase_return_account TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS default_accounts (id TEXT PRIMARY KEY NOT NULL, inventory_account TEXT, raw_inventory_account TEXT, finished_inventory_account TEXT, sales_revenue_account TEXT, cogs_account TEXT, commission_account TEXT, customer_account TEXT, supplier_account TEXT, purchase_account TEXT, sales_return_account TEXT, purchase_return_account TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sales_reps (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, commission_rate REAL NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS purchase_returns (id TEXT PRIMARY KEY NOT NULL, return_no TEXT NOT NULL UNIQUE, invoice_id TEXT NOT NULL, invoice_no TEXT NOT NULL, supplier_id TEXT, supplier_name TEXT, total REAL NOT NULL, currency_code TEXT, exchange_rate REAL DEFAULT 1, refund_type TEXT NOT NULL, cashbox_id TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS purchase_return_lines (id TEXT PRIMARY KEY NOT NULL, return_id TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL);
@@ -88,6 +88,8 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE default_accounts ADD COLUMN purchase_account TEXT",
     "ALTER TABLE default_accounts ADD COLUMN sales_return_account TEXT",
     "ALTER TABLE default_accounts ADD COLUMN purchase_return_account TEXT",
+    "ALTER TABLE default_accounts ADD COLUMN raw_inventory_account TEXT",
+    "ALTER TABLE default_accounts ADD COLUMN finished_inventory_account TEXT",
     "ALTER TABLE journal_entries ADD COLUMN source_type TEXT",
     "ALTER TABLE journal_entries ADD COLUMN source_id TEXT",
     "ALTER TABLE sales_returns ADD COLUMN currency_code TEXT",
@@ -239,22 +241,25 @@ export async function initializeLocalDatabase() {
   // ✅ ضمان وجود صف الحسابات الافتراضية وإكمال الحقول الفارغة فقط دون المساس بإعدادات المستخدم
   await sqlite.runAsync(
     `INSERT OR IGNORE INTO default_accounts (
-      id, inventory_account, sales_revenue_account, cogs_account, commission_account,
+      id, inventory_account, raw_inventory_account, finished_inventory_account,
+      sales_revenue_account, cogs_account, commission_account,
       customer_account, supplier_account, purchase_account, sales_return_account, purchase_return_account, created_at
-    ) VALUES ('default', '1104', '4101', '5101', '5111', '1103', '2101', '1104', '4105', '1104', ?)`,
+    ) VALUES ('default', '110402', '110401', '110402', '4101', '5101', '5111', '1103', '2101', '110401', '4105', '110401', ?)`,
     [now]
   );
   await sqlite.execAsync(`
     UPDATE default_accounts SET
-      inventory_account = COALESCE(NULLIF(inventory_account, ''), '1104'),
+      inventory_account = COALESCE(NULLIF(NULLIF(inventory_account, ''), '1104'), '110402'),
+      raw_inventory_account = COALESCE(NULLIF(NULLIF(raw_inventory_account, ''), '1104'), '110401'),
+      finished_inventory_account = COALESCE(NULLIF(NULLIF(finished_inventory_account, ''), '1104'), '110402'),
       sales_revenue_account = COALESCE(NULLIF(sales_revenue_account, ''), '4101'),
       cogs_account = COALESCE(NULLIF(cogs_account, ''), '5101'),
       commission_account = COALESCE(NULLIF(commission_account, ''), '5111'),
       customer_account = COALESCE(NULLIF(customer_account, ''), '1103'),
       supplier_account = COALESCE(NULLIF(supplier_account, ''), '2101'),
-      purchase_account = COALESCE(NULLIF(purchase_account, ''), '1104'),
+      purchase_account = COALESCE(NULLIF(NULLIF(purchase_account, ''), '1104'), '110401'),
       sales_return_account = COALESCE(NULLIF(sales_return_account, ''), '4105'),
-      purchase_return_account = COALESCE(NULLIF(purchase_return_account, ''), '1104')
+      purchase_return_account = COALESCE(NULLIF(NULLIF(purchase_return_account, ''), '1104'), '110401')
     WHERE id = 'default';
 
     CREATE INDEX IF NOT EXISTS idx_invoices_type_date ON invoices(invoice_type, created_at);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
+import { deleteSalesRep } from "../sync/accounting";
 import { useTheme } from "./ThemeContext";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -88,7 +89,7 @@ export default function SalesRepsScreen({ onBack }: { onBack: () => void }) {
       { text: "إلغاء", style: "cancel" },
       { text: "حذف", style: "destructive", onPress: async () => {
           try {
-            await sqlite.runAsync("DELETE FROM sales_reps WHERE id = ?", [r.id]);
+            await deleteSalesRep(r.id);
             await load();
             if (editingId === r.id) clearForm();
           } catch (e) { Alert.alert("تعذر الحذف", String(e)); }
