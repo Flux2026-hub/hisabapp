@@ -14,6 +14,7 @@ export type AppSettings = {
   taxNumber: string;
   commercialRegister: string;
   invoiceHeaderTitle: string;
+  purchaseInvoiceHeaderTitle: string;
   invoiceFooterText: string;
   showLogo: boolean;
   showQR: boolean;
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   taxNumber: "",
   commercialRegister: "",
   invoiceHeaderTitle: "",
+  purchaseInvoiceHeaderTitle: "",
   invoiceFooterText: "شكراً لتعاملكم معنا",
   showLogo: true,
   showQR: false,

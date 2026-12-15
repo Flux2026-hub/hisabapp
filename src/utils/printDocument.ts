@@ -283,7 +283,7 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
   if (data.template === "a4_print") return buildModernInvoiceHtml(data, "a4_print");
   if (data.template === "modern" || !data.template) return buildModernInvoiceHtml(data, "screen");
   const s = await getSettings();
-  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : (s.purchaseInvoiceHeaderTitle?.trim() || "فاتورة مشتريات");
   const dateStr = fmtDocDate(data.createdAt);
   const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
   const paymentClass = data.paymentType === "cash" ? "badge-cash" : "badge-credit";
@@ -484,7 +484,7 @@ async function buildThermal80InvoiceHtml(data: InvoicePrintData): Promise<string
   const s = await getSettings();
   const logo = s.showLogo ? await getLogoBase64() : null;
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
-  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : (s.purchaseInvoiceHeaderTitle?.trim() || "فاتورة مشتريات");
   const dateStr = fmtDocDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;
   const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
@@ -618,7 +618,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData, variant: "screen" 
   const s = await getSettings();
   const logo = s.showLogo ? await getLogoBase64() : null;
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
-  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : (s.purchaseInvoiceHeaderTitle?.trim() || "فاتورة مشتريات");
   const partySectionTitle = data.type === "sales" ? "بيانات العميل" : "بيانات المورد";
   const partyNameLabel = data.type === "sales" ? "اسم العميل :" : "اسم المورد :";
   const dateStr = fmtDocDate(data.createdAt);

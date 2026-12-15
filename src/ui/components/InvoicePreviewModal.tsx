@@ -75,7 +75,7 @@ export default function InvoicePreviewModal({
   const docTitle =
     data.type === "sales"
       ? (settings.invoiceHeaderTitle || "").trim() || "فاتورة مبيعات"
-      : "فاتورة مشتريات";
+      : (settings.purchaseInvoiceHeaderTitle || "").trim() || "فاتورة مشتريات";
   const partyTitle = data.type === "sales" ? "بيانات العميل" : "بيانات المورد";
   const dateStr = fmtDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;

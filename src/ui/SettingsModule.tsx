@@ -23,7 +23,8 @@ import {
   SETTINGS_STORAGE_KEY,
   clearSettingsCache,
 } from "../utils/getSettings";
-import { getCustomLogoUri, resetCustomLogo, saveCustomLogo } from "../utils/logoBase64";
+import { getCustomLogoUri, getLogoBase64, resetCustomLogo, saveCustomLogo } from "../utils/logoBase64";
+import { hasPin, setNewPin, verifyPin } from "./LockScreen";
 import { exportBackup, pickBackupFile, restoreBackup } from "../utils/backup";
 import { previewPartyReconciliation, applyPartyReconciliation } from "../utils/reconcileBalances";
 import { useTheme } from "./ThemeContext";
@@ -39,15 +40,22 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [logoUri, setLogoUri] = useState<string | null>(null);
+  const [logoPreviewUri, setLogoPreviewUri] = useState<string | null>(null);
+  const [currentPinInput, setCurrentPinInput] = useState("");
+  const [newPinInput, setNewPinInput] = useState("");
+  const [confirmPinInput, setConfirmPinInput] = useState("");
+  const [changingPin, setChangingPin] = useState(false);
 
   const loadAll = async () => {
     try {
-      const [raw, savedLogo] = await Promise.all([
+      const [raw, savedLogo, resolvedLogo] = await Promise.all([
         AsyncStorage.getItem(SETTINGS_STORAGE_KEY),
         getCustomLogoUri(),
+        getLogoBase64(),
       ]);
       setSettings(raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS });
       setLogoUri(savedLogo);
+      setLogoPreviewUri(savedLogo || resolvedLogo);
       setDirty(false);
     } catch (e) {
       console.log("Failed to load settings", e);
@@ -75,6 +83,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
       try {
         const dest = await saveCustomLogo(result.assets[0].uri);
         setLogoUri(dest);
+        setLogoPreviewUri(dest);
         Alert.alert("تم التحديث", "تم حفظ شعار الشركة الجديد وسيظهر في الفواتير والتقارير.");
       } catch (e) {
         Alert.alert("خطأ", "تعذر حفظ الشعار: " + String(e));
@@ -91,6 +100,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
         onPress: async () => {
           await resetCustomLogo();
           setLogoUri(null);
+          setLogoPreviewUri(await getLogoBase64());
           Alert.alert("تم", "تم إرجاع الشعار الافتراضي.");
         },
       },
@@ -206,6 +216,37 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
     ]);
   };
 
+  const handleChangePin = async () => {
+    const cleanNew = newPinInput.trim();
+    const cleanConfirm = confirmPinInput.trim();
+    if (!/^\d{4}$/.test(cleanNew)) {
+      return Alert.alert("تنبيه", "رمز القفل الجديد يجب أن يتكون من 4 أرقام فقط");
+    }
+    if (cleanNew !== cleanConfirm) {
+      return Alert.alert("تنبيه", "رمز القفل الجديد وتأكيده غير متطابقين");
+    }
+    setChangingPin(true);
+    try {
+      const exists = await hasPin();
+      if (exists) {
+        const ok = await verifyPin(currentPinInput.trim());
+        if (!ok) {
+          Alert.alert("خطأ", "رمز القفل الحالي غير صحيح");
+          return;
+        }
+      }
+      await setNewPin(cleanNew);
+      setCurrentPinInput("");
+      setNewPinInput("");
+      setConfirmPinInput("");
+      Alert.alert("تم التحديث ✅", "تم تغيير رمز القفل وحفظه مشفّراً بنجاح.");
+    } catch (e) {
+      Alert.alert("خطأ", String(e));
+    } finally {
+      setChangingPin(false);
+    }
+  };
+
   const reset = () => {
     Alert.alert("إعادة تعيين", "هل تريد إرجاع كل الإعدادات للقيم الافتراضية؟", [
       { text: "إلغاء", style: "cancel" },
@@ -298,7 +339,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
                   )}
                 </View>
               </View>
-              {logoUri ? <Image source={{ uri: logoUri }} style={[styles.logoPreview, { borderColor: colors.border }]} resizeMode="contain" /> : null}
+              {logoPreviewUri ? <Image source={{ uri: logoPreviewUri }} style={[styles.logoPreview, { borderColor: colors.border }]} resizeMode="contain" /> : null}
             </View>
 
             <Text style={[styles.sectionLabel, { color: colors.blue }]}>التواصل</Text>
@@ -330,6 +371,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
           <View>
             <Text style={[styles.sectionLabel, { color: colors.blue }]}>الترويسة والتذييل</Text>
             <Field colors={colors} label="عنوان ترويسة فاتورة المبيعات" value={settings.invoiceHeaderTitle} onChange={(v: string) => update("invoiceHeaderTitle", v)} placeholder="فاتورة مبيعات (اتركه فارغاً للافتراضي)" />
+            <Field colors={colors} label="عنوان ترويسة فاتورة المشتريات" value={settings.purchaseInvoiceHeaderTitle || ""} onChange={(v: string) => update("purchaseInvoiceHeaderTitle", v)} placeholder="فاتورة مشتريات (اتركه فارغاً للافتراضي)" />
             <Field colors={colors} label="نص تذييل الفاتورة" value={settings.invoiceFooterText} onChange={(v: string) => update("invoiceFooterText", v)} placeholder="شكراً لتعاملكم معنا" multiline />
             <Text style={[styles.sectionLabel, { color: colors.blue }]}>عناصر مرئية</Text>
             <SwitchRow colors={colors} label="إظهار اللوجو في الفاتورة" value={settings.showLogo} onChange={(v: boolean) => update("showLogo", v)} />
@@ -365,6 +407,52 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
             <Pressable style={[styles.backupBtn, { backgroundColor: colors.textMuted, marginTop: 8 }]} onPress={() => pickBanner(1)}>
               <Text style={styles.backupBtnText}>🖼️ اختيار الصورة الثانية</Text>
             </Pressable>
+
+            <Text style={[styles.sectionLabel, { color: colors.blue }]}>الأمان — تغيير رمز القفل (PIN)</Text>
+            <View style={[styles.logoCard, { flexDirection: "column", alignItems: "stretch", backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.backupHint, { color: colors.textMuted, marginBottom: 4 }]}>يُحفظ الرمز مشفّراً داخل SecureStore على جهازك.</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text, marginBottom: 8 }]}
+                value={currentPinInput}
+                onChangeText={setCurrentPinInput}
+                placeholder="رمز القفل الحالي (4 أرقام)"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+                textAlign="right"
+              />
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text, marginBottom: 8 }]}
+                value={newPinInput}
+                onChangeText={setNewPinInput}
+                placeholder="رمز القفل الجديد (4 أرقام)"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+                textAlign="right"
+              />
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text, marginBottom: 10 }]}
+                value={confirmPinInput}
+                onChangeText={setConfirmPinInput}
+                placeholder="تأكيد رمز القفل الجديد"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+                textAlign="right"
+              />
+              <Pressable
+                android_ripple={{ color: "rgba(0,0,0,0.1)" }}
+                style={[styles.backupBtn, { backgroundColor: colors.navy, marginBottom: 0 }, changingPin && styles.disabled]}
+                onPress={handleChangePin}
+                disabled={changingPin}
+              >
+                <Text style={styles.backupBtnText}>{changingPin ? "جارٍ التحديث..." : "🔐 تحديث رمز القفل"}</Text>
+              </Pressable>
+            </View>
 
             <Text style={[styles.sectionLabel, { color: colors.blue }]}>لون الخلفية (الوضع النهاري)</Text>
             <Text style={[styles.backupHint, { color: colors.textMuted }]}>اختر اللون الذي يريح عينيك للاستخدام في النهار ثم اضغط حفظ.</Text>
