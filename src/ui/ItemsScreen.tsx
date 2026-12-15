@@ -19,7 +19,7 @@ const UNITS = ["حبة", "كرتون", "كيلو", "لتر", "متر", "طن", "
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export default function ItemsScreen({ onBack }: { onBack: () => void }) {
+export default function ItemsScreen({ onBack, initialItemId, targetNonce }: { onBack: () => void; initialItemId?: string | null; targetNonce?: number }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const [rows, setRows] = useState<Row[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -43,6 +43,11 @@ export default function ItemsScreen({ onBack }: { onBack: () => void }) {
   };
 
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    if (!initialItemId || rows.length === 0) return;
+    const found = rows.find((r) => String(r.id) === String(initialItemId));
+    if (found) edit(found);
+  }, [initialItemId, targetNonce, rows.length]);
 
   const tabRows = useMemo(() => rows.filter((r) => r.item_type === activeTab), [rows, activeTab]);
 

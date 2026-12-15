@@ -13,7 +13,7 @@ import CommissionsReport from "./CommissionsReport";
 import ProfitLossReport from "./ProfitLossReport";
 import { useTheme } from "../ThemeContext";
 
-type ReportKey =
+export type ReportKey =
   | "menu"
   | "sales"
   | "purchase"
@@ -47,16 +47,47 @@ const MENU: MenuCard[] = [
   { key: "commissions", label: "عمولات المناديب", desc: "صافي المبيعات والعمولة بعد المرتجع", icon: "account-tie-outline", accent: "#F97316" },
 ];
 
-export default function ReportsIndex({ onBack }: { onBack: () => void }) {
+export default function ReportsIndex({
+  onBack,
+  activeKey,
+  onKeyChange,
+  initialTargetId,
+  targetNonce,
+}: {
+  onBack: () => void;
+  activeKey?: ReportKey;
+  onKeyChange?: (next: ReportKey) => void;
+  initialTargetId?: string | null;
+  targetNonce?: number;
+}) {
   const { colors } = useTheme() as any;
-  const [key, setKey] = useState<ReportKey>("menu");
+  const [localKey, setLocalKey] = useState<ReportKey>(activeKey || "menu");
+  const key = activeKey !== undefined ? activeKey : localKey;
+  const setKey = (next: ReportKey) => {
+    setLocalKey(next);
+    if (onKeyChange) onKeyChange(next);
+  };
   const goMenu = () => setKey("menu");
 
   if (key === "sales") return <SalesReport onBack={goMenu} />;
   if (key === "purchase") return <PurchaseReport onBack={goMenu} />;
   if (key === "inventory") return <InventoryReport onBack={goMenu} />;
-  if (key === "customers") return <CustomersReport onBack={goMenu} />;
-  if (key === "suppliers") return <SuppliersReport onBack={goMenu} />;
+  if (key === "customers")
+    return (
+      <CustomersReport
+        onBack={goMenu}
+        initialCustomerId={initialTargetId}
+        targetNonce={targetNonce}
+      />
+    );
+  if (key === "suppliers")
+    return (
+      <SuppliersReport
+        onBack={goMenu}
+        initialSupplierId={initialTargetId}
+        targetNonce={targetNonce}
+      />
+    );
   if (key === "cashboxes") return <CashboxesReport onBack={goMenu} />;
   if (key === "accounts") return <AccountsReport onBack={goMenu} />;
   if (key === "trial") return <TrialBalanceScreen onBack={goMenu} />;

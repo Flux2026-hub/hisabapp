@@ -1,33 +1,163 @@
 import TelegramSettings from '../src/ui/components/TelegramSettings';
-import { useEffect, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import AccountingModule from "../src/ui/AccountingModule";
+import AccountingModule, { AccountingMode } from "../src/ui/AccountingModule";
+import { ReportKey } from "../src/ui/reports";
 import SettingsModule from "../src/ui/SettingsModule";
-import GlobalSearchModal from "../src/ui/components/GlobalSearchModal";
+import GlobalSearchModal, { SearchNavigateAction } from "../src/ui/components/GlobalSearchModal";
+import QuickNavBar, { QUICK_NAV_ITEMS } from "../src/ui/components/QuickNavBar";
 import PromoCarousel from "../src/ui/components/PromoCarousel";
-import { COLORS, FONTS } from "../src/ui/theme";
+import { FONTS } from "../src/ui/theme";
 import { sqlite } from "../src/db/local";
 import { useTheme } from "../src/ui/ThemeContext";
 
 type Tab = "home" | "accounting" | "settings";
+
+type AppRoute = {
+  tab: Tab;
+  mode: AccountingMode;
+  reportKey: ReportKey;
+  targetId?: string | null;
+  targetNonce?: number;
+};
+
+const HOME_ROUTE: AppRoute = { tab: "home", mode: "menu", reportKey: "menu" };
+
+function sameRoute(a: AppRoute, b: AppRoute) {
+  return (
+    a.tab === b.tab &&
+    a.mode === b.mode &&
+    a.reportKey === b.reportKey &&
+    (a.targetId || "") === (b.targetId || "")
+  );
+}
+
+function getRouteActiveId(r: AppRoute): string {
+  if (r.tab === "home") return "home";
+  if (r.tab === "settings") return "settings";
+  if (r.mode === "reports" && r.reportKey !== "menu") return `report:${r.reportKey}`;
+  return `accounting:${r.mode}`;
+}
+
+function getRouteTitle(r: AppRoute): string {
+  if (r.tab === "home") return "الرئيسية";
+  if (r.tab === "settings") return "الإعدادات";
+  if (r.mode === "menu") return "قائمة المحاسبة";
+  const id = getRouteActiveId(r);
+  const found = QUICK_NAV_ITEMS.find((i) => i.id === id);
+  if (found) return found.label;
+  if (r.mode === "reports") return "التقارير";
+  return "المحاسبة";
+}
 
 export default function HomeScreen() {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
 
-  const [tab, setTab] = useState<Tab>("home");
+  const [route, setRoute] = useState<AppRoute>(HOME_ROUTE);
+  const [navStack, setNavStack] = useState<AppRoute[]>([]);
+  const [accountingVisited, setAccountingVisited] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
+  const [navHeight, setNavHeight] = useState(84);
   const [sarRate, setSarRate] = useState(140);
+  const scrollRef = useRef<ScrollView>(null);
 
   const [kpis, setKpis] = useState({
     customers: 0, suppliers: 0, cashboxes: 0, inventory: 0,
   });
 
-  const go = (next: Tab) => { setTab(next); };
+  const tab = route.tab;
+
+  const pushRoute = (next: AppRoute) => {
+    setQuickNavOpen(false);
+    if (next.tab === "accounting") setAccountingVisited(true);
+    setRoute((curr) => {
+      if (!sameRoute(curr, next)) {
+        setNavStack((stk) => [...stk.slice(-24), curr]);
+      }
+      return next;
+    });
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const go = (nextTab: Tab) => {
+    if (nextTab === "accounting") {
+      // إذا ضغط المستخدم على تبويب المحاسبة وهو فيها بالفعل، يعود لقائمة المحاسبة
+      const nextMode: AccountingMode = route.tab === "accounting" ? "menu" : route.mode;
+      pushRoute({ tab: "accounting", mode: nextMode, reportKey: "menu" });
+      return;
+    }
+    pushRoute({ tab: nextTab, mode: "menu", reportKey: "menu" });
+  };
+
+  const goBackStep = (): boolean => {
+    if (searchOpen) {
+      setSearchOpen(false);
+      return true;
+    }
+    if (quickNavOpen) {
+      setQuickNavOpen(false);
+      return true;
+    }
+    if (navStack.length > 0) {
+      const prev = navStack[navStack.length - 1];
+      setNavStack((stk) => stk.slice(0, -1));
+      setRoute(prev);
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      return true;
+    }
+    // رجوع هرمي طبيعي إذا كان السجل فارغاً
+    if (route.tab === "accounting") {
+      if (route.mode === "reports" && route.reportKey !== "menu") {
+        setRoute({ ...route, reportKey: "menu", targetId: null });
+        return true;
+      }
+      if (route.mode !== "menu") {
+        setRoute({ tab: "accounting", mode: "menu", reportKey: "menu", targetId: null });
+        return true;
+      }
+      setRoute(HOME_ROUTE);
+      return true;
+    }
+    if (route.tab !== "home") {
+      setRoute(HOME_ROUTE);
+      return true;
+    }
+    return false;
+  };
+
+  const handleQuickNavSelect = (id: string) => {
+    if (id === "home") {
+      pushRoute(HOME_ROUTE);
+    } else if (id === "settings") {
+      pushRoute({ tab: "settings", mode: "menu", reportKey: "menu" });
+    } else if (id.startsWith("report:")) {
+      const rk = id.replace("report:", "") as ReportKey;
+      pushRoute({ tab: "accounting", mode: "reports", reportKey: rk, targetId: null });
+    } else if (id.startsWith("accounting:")) {
+      const m = id.replace("accounting:", "") as AccountingMode;
+      pushRoute({ tab: "accounting", mode: m, reportKey: "menu", targetId: null });
+    }
+  };
+
+  const handleSearchNavigate = (action: SearchNavigateAction) => {
+    const nonce = Date.now();
+    if (action.type === "customer_statement") {
+      pushRoute({ tab: "accounting", mode: "reports", reportKey: "customers", targetId: action.id, targetNonce: nonce });
+    } else if (action.type === "customer_edit") {
+      pushRoute({ tab: "accounting", mode: "customers", reportKey: "menu", targetId: action.id, targetNonce: nonce });
+    } else if (action.type === "supplier_statement") {
+      pushRoute({ tab: "accounting", mode: "reports", reportKey: "suppliers", targetId: action.id, targetNonce: nonce });
+    } else if (action.type === "supplier_edit") {
+      pushRoute({ tab: "accounting", mode: "suppliers", reportKey: "menu", targetId: action.id, targetNonce: nonce });
+    } else if (action.type === "item") {
+      pushRoute({ tab: "accounting", mode: "items", reportKey: "menu", targetId: action.id, targetNonce: nonce });
+    }
+  };
 
   useEffect(() => {
     const fetchKPIs = async () => {
@@ -55,17 +185,15 @@ export default function HomeScreen() {
       } catch (e) { console.log("KPI error", e); }
     };
 
-    fetchKPIs();
-  }, [tab]);
+    if (route.tab === "home") fetchKPIs();
+  }, [route.tab]);
 
   useEffect(() => {
-    const onBackPress = () => {
-      if (tab !== "home") { setTab("home"); return true; }
-      return false;
-    };
-    const sub = BackHandler.addEventListener("hardwareBackPress", onBackPress);
+    const sub = BackHandler.addEventListener("hardwareBackPress", goBackStep);
     return () => sub.remove();
-  }, [tab]);
+  }, [route, navStack, searchOpen, quickNavOpen]);
+
+  const canGoBack = navStack.length > 0 || route.tab !== "home";
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -88,7 +216,8 @@ export default function HomeScreen() {
 
       {/* 2. المحتوى (ScrollView) */}
       <ScrollView
-        contentContainerStyle={[styles.scrollBackground, isDesktop && styles.desktopContent, { paddingBottom: 160 }]}
+        ref={scrollRef}
+        contentContainerStyle={[styles.scrollBackground, isDesktop && styles.desktopContent, { paddingBottom: 170 }]}
         keyboardShouldPersistTaps="handled"
       >
         {tab === "home" && (
@@ -158,24 +287,56 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {tab === "accounting" && (
-          <View style={styles.transparentScreen}>
-            <Text style={[styles.title, { color: colors.text, paddingHorizontal: 8, marginBottom: 16 }]}>المحاسبة والإدارة</Text>
-            <AccountingModule />
+        {(tab === "accounting" || accountingVisited) && (
+          <View style={[styles.transparentScreen, { display: tab === "accounting" ? "flex" : "none" }]}>
+            {route.mode === "menu" && (
+              <Text style={[styles.title, { color: colors.text, paddingHorizontal: 8, marginBottom: 16 }]}>المحاسبة والإدارة</Text>
+            )}
+            <AccountingModule
+              activeMode={route.mode}
+              onModeChange={(nextMode) => {
+                if (nextMode === "menu") {
+                  setRoute({ tab: "accounting", mode: "menu", reportKey: "menu", targetId: null });
+                  scrollRef.current?.scrollTo({ y: 0, animated: false });
+                } else {
+                  pushRoute({ tab: "accounting", mode: nextMode, reportKey: "menu", targetId: null });
+                }
+              }}
+              activeReportKey={route.reportKey}
+              onReportKeyChange={(nextKey) => {
+                if (nextKey === "menu") {
+                  setRoute((curr) => ({ ...curr, tab: "accounting", mode: "reports", reportKey: "menu", targetId: null }));
+                  scrollRef.current?.scrollTo({ y: 0, animated: false });
+                } else {
+                  pushRoute({ tab: "accounting", mode: "reports", reportKey: nextKey, targetId: null });
+                }
+              }}
+              targetId={route.targetId}
+              targetNonce={route.targetNonce}
+              onBackStep={() => {
+                goBackStep();
+              }}
+            />
           </View>
         )}
 
         {tab === "settings" && (
           <View style={styles.transparentScreen}>
             <Text style={[styles.title, { color: colors.text, paddingHorizontal: 8, marginBottom: 16 }]}>الإعدادات</Text>
-            <SettingsModule onBack={() => go("home")} />
+            <SettingsModule onBack={() => goBackStep()} />
             <TelegramSettings />
           </View>
         )}
       </ScrollView>
 
-      {/* 3. شريط التنقل السفلي (4 أزرار) */}
-      <View style={[styles.bottomNav, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+      {/* 3. شريط التنقل السفلي (4 أزرار + مسافة وسطية للزر العائم) */}
+      <View
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          if (h > 40) setNavHeight(h);
+        }}
+        style={[styles.bottomNav, { backgroundColor: colors.surface, borderTopColor: colors.border }]}
+      >
         <Pressable onPress={() => go("home")} style={styles.navItem}>
           <View style={[styles.navIconWrapper, tab === "home" && { backgroundColor: colors.isDark ? 'rgba(249, 115, 22, 0.2)' : 'rgba(249, 115, 22, 0.1)' }]}>
             <MaterialCommunityIcons name="home-outline" size={24} color={tab === "home" ? colors.orange : colors.textMuted} />
@@ -190,7 +351,9 @@ export default function HomeScreen() {
           <Text style={[styles.navText, { color: tab === "accounting" ? colors.orange : colors.textMuted, fontFamily: tab === "accounting" ? "CodecBold" : "Alexandria-Regular" }]}>المحاسبة</Text>
         </Pressable>
 
-        <Pressable onPress={() => setSearchOpen(true)} style={styles.navItem}>
+        <View style={{ width: 42 }} />
+
+        <Pressable onPress={() => { setQuickNavOpen(false); setSearchOpen(true); }} style={styles.navItem}>
           <View style={styles.navIconWrapper}>
             <MaterialCommunityIcons name="magnify" size={24} color={colors.textMuted} />
           </View>
@@ -205,7 +368,27 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      <GlobalSearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />
+      {/* 4. الزر العائم + الشريط المستطيل للتنقل السريع بين الشاشات */}
+      <QuickNavBar
+        open={quickNavOpen}
+        onToggle={() => setQuickNavOpen((v) => !v)}
+        onClose={() => setQuickNavOpen(false)}
+        activeId={getRouteActiveId(route)}
+        currentTitle={getRouteTitle(route)}
+        canGoBack={canGoBack}
+        onBack={() => {
+          goBackStep();
+        }}
+        onSelect={handleQuickNavSelect}
+        navHeight={navHeight}
+      />
+
+      {/* 5. البحث الشامل مع التنقل المباشر والاستعراض */}
+      <GlobalSearchModal
+        visible={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={handleSearchNavigate}
+      />
     </SafeAreaView>
   );
 }
@@ -249,8 +432,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -3 },
     shadowOpacity: 0.1,
     shadowRadius: 5,
+    zIndex: 25,
   },
-  navItem: { alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
+  navItem: { alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   navIconWrapper: { padding: 8, borderRadius: 20, marginBottom: 4 },
   navText: { fontSize: 12, marginTop: 2 },
 });

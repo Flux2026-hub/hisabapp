@@ -3,7 +3,7 @@ import {
   Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import ReportsIndex from "./reports";
+import ReportsIndex, { ReportKey } from "./reports";
 import CustomersScreen from "./CustomersScreen";
 import CurrenciesScreen from "./CurrenciesScreen";
 import ItemsScreen from "./ItemsScreen";
@@ -21,12 +21,12 @@ import DefaultAccountsScreen from "./DefaultAccountsScreen"; // ✅ استيرا
 import { getPendingSyncCount, processSyncQueue } from "../sync/queue";
 import { useTheme } from "./ThemeContext";
 
-type Mode =
+export type AccountingMode =
   | "menu" | "customers" | "suppliers" | "cashboxes" | "accounts" | "items" | "currencies"
   | "recipe" | "production" | "salesInvoice" | "salesReps" | "purchaseInvoice" | "voucher"
   | "journal" | "transfer" | "reports" | "defaultAccounts"; // ✅ إضافة النمط الجديد
 
-type MenuItem = { mode: Mode; label: string; icon: string; section: string };
+type MenuItem = { mode: AccountingMode; label: string; icon: string; section: string };
 
 const MENU: MenuItem[] = [
   { section: "البيانات الأساسية", mode: "customers", label: "العملاء", icon: "account-multiple" },
@@ -47,12 +47,35 @@ const MENU: MenuItem[] = [
   { section: "التقارير", mode: "reports", label: "التقارير", icon: "chart-box" },
 ];
 
-export default function AccountingModule() {
+type AccountingModuleProps = {
+  activeMode?: AccountingMode;
+  onModeChange?: (next: AccountingMode) => void;
+  activeReportKey?: ReportKey;
+  onReportKeyChange?: (next: ReportKey) => void;
+  targetId?: string | null;
+  targetNonce?: number;
+  onBackStep?: () => void;
+};
+
+export default function AccountingModule({
+  activeMode,
+  onModeChange,
+  activeReportKey,
+  onReportKeyChange,
+  targetId,
+  targetNonce,
+  onBackStep,
+}: AccountingModuleProps) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
 
-  const [mode, setMode] = useState<Mode>("menu");
+  const [localMode, setLocalMode] = useState<AccountingMode>(activeMode || "menu");
+  const mode = activeMode !== undefined ? activeMode : localMode;
+  const setMode = (next: AccountingMode) => {
+    setLocalMode(next);
+    if (onModeChange) onModeChange(next);
+  };
   const [pending, setPending] = useState(0);
 
   const [mountedScreens, setMountedScreens] = useState<string[]>([]);
@@ -67,7 +90,10 @@ export default function AccountingModule() {
     getPendingSyncCount().then(setPending).catch(() => {});
   }, [mode]);
 
-  const goMenu = () => setMode("menu");
+  const goMenu = () => {
+    if (onBackStep) onBackStep();
+    else setMode("menu");
+  };
 
   const syncNow = async () => {
     try {
@@ -79,13 +105,14 @@ export default function AccountingModule() {
   };
 
   useEffect(() => {
+    if (activeMode !== undefined) return;
     const onBackPress = () => {
       if (mode !== "menu") { setMode("menu"); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener("hardwareBackPress", onBackPress);
     return () => sub.remove();
-  }, [mode]);
+  }, [mode, activeMode]);
 
   const sections = Array.from(new Set(MENU.map((m) => m.section)));
 
@@ -103,9 +130,9 @@ export default function AccountingModule() {
         </View>
       )}
 
-      {mode === "customers" || mode === "suppliers" ? <CustomersScreen kind={mode} onBack={goMenu} /> : null}
+      {mode === "customers" || mode === "suppliers" ? <CustomersScreen kind={mode} onBack={goMenu} initialPartyId={targetId} targetNonce={targetNonce} /> : null}
       {mode === "currencies" ? <CurrenciesScreen onBack={goMenu} /> : null}
-      {mode === "items" ? <ItemsScreen onBack={goMenu} /> : null}
+      {mode === "items" ? <ItemsScreen onBack={goMenu} initialItemId={targetId} targetNonce={targetNonce} /> : null}
       {mode === "recipe" ? <ProductRecipeScreen onBack={goMenu} /> : null}
       {mode === "production" ? <ProductionOrderScreen onBack={goMenu} /> : null}
       {mode === "cashboxes" ? <CashboxesScreen onBack={goMenu} /> : null}
@@ -114,7 +141,7 @@ export default function AccountingModule() {
       {mode === "voucher" ? <VouchersScreen onBack={goMenu} /> : null}
       {mode === "journal" ? <JournalScreen onBack={goMenu} /> : null}
       {mode === "transfer" ? <TransfersScreen onBack={goMenu} /> : null}
-      {mode === "reports" ? <ReportsIndex onBack={goMenu} /> : null}
+      {mode === "reports" ? <ReportsIndex onBack={goMenu} activeKey={activeReportKey} onKeyChange={onReportKeyChange} initialTargetId={targetId} targetNonce={targetNonce} /> : null}
       {mode === "defaultAccounts" ? <DefaultAccountsScreen onBack={goMenu} /> : null} {/* ✅ عرض الشاشة الجديدة */}
 
       {mode === "menu" && (

@@ -41,7 +41,7 @@ type Move = {
   desc: string;
 };
 
-export default function CustomersReport({ onBack }: { onBack: () => void }) {
+export default function CustomersReport({ onBack, initialCustomerId, targetNonce }: { onBack: () => void; initialCustomerId?: string | null; targetNonce?: number }) {
   const { colors } = useTheme() as any;
   const [from, setFrom] = useState(firstOfYearStr());
   const [to, setTo] = useState(localDateStr());
@@ -74,6 +74,19 @@ export default function CustomersReport({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     void loadCustomers();
   }, []);
+
+  useEffect(() => {
+    if (!initialCustomerId) return;
+    (async () => {
+      try {
+        const row: any = await sqlite.getFirstAsync(
+          "SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM customers WHERE id = ?",
+          [initialCustomerId]
+        );
+        if (row) void loadStatement(row as CustomerRow);
+      } catch {}
+    })();
+  }, [initialCustomerId, targetNonce]);
 
   const loadStatement = async (customer: CustomerRow) => {
     const rid = ++reqIdRef.current;

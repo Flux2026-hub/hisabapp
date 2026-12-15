@@ -41,7 +41,7 @@ type Move = {
   desc: string;
 };
 
-export default function SuppliersReport({ onBack }: { onBack: () => void }) {
+export default function SuppliersReport({ onBack, initialSupplierId, targetNonce }: { onBack: () => void; initialSupplierId?: string | null; targetNonce?: number }) {
   const { colors } = useTheme() as any;
   const [from, setFrom] = useState(firstOfYearStr());
   const [to, setTo] = useState(localDateStr());
@@ -74,6 +74,19 @@ export default function SuppliersReport({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     void loadSuppliers();
   }, []);
+
+  useEffect(() => {
+    if (!initialSupplierId) return;
+    (async () => {
+      try {
+        const row: any = await sqlite.getFirstAsync(
+          "SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM suppliers WHERE id = ?",
+          [initialSupplierId]
+        );
+        if (row) void loadStatement(row as SupplierRow);
+      } catch {}
+    })();
+  }, [initialSupplierId, targetNonce]);
 
   const loadStatement = async (supplier: SupplierRow) => {
     const rid = ++reqIdRef.current;

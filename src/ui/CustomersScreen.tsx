@@ -22,7 +22,7 @@ const CONFIG: Record<Kind, any> = {
   suppliers: { singular: "المورد", plural: "الموردون", list: listSuppliers, create: createSupplier, update: updateSupplier, remove: deleteSupplier },
 };
 
-export default function CustomersScreen({ kind, onBack }: { kind: Kind; onBack: () => void }) {
+export default function CustomersScreen({ kind, onBack, initialPartyId, targetNonce }: { kind: Kind; onBack: () => void; initialPartyId?: string | null; targetNonce?: number }) {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const cfg = CONFIG[kind];
@@ -56,6 +56,12 @@ export default function CustomersScreen({ kind, onBack }: { kind: Kind; onBack: 
     setSearch("");
     void load();
   }, [kind]);
+
+  useEffect(() => {
+    if (!initialPartyId || rows.length === 0) return;
+    const found = rows.find((r) => String(r.id) === String(initialPartyId));
+    if (found) edit(found);
+  }, [initialPartyId, targetNonce, rows.length]);
 
   const nextCode = useMemo(() => {
     let maxNum = 0;
