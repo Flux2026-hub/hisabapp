@@ -15,6 +15,7 @@ import { sqlite } from "../db/local";
 import BrandBanner from "./components/BrandBanner";
 import { useTheme } from "./ThemeContext";
 import { buildJournalHtml, printHtml, shareHtmlAsPdf } from "../utils/printDocument";
+import JournalPreviewModal, { JournalPreviewData } from "./components/JournalPreviewModal";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -97,6 +98,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
   const [historyFilter, setHistoryFilter] = useState<"all" | "manual" | "auto">("all");
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editingEntryNo, setEditingEntryNo] = useState<string | null>(null);
+  const [previewEntry, setPreviewEntry] = useState<{ row: any; data: JournalPreviewData } | null>(null);
 
   // حالة السطر الجديد
   const [pickAccount, setPickAccount] = useState<any | null>(null);
@@ -681,23 +683,54 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
     }
   };
 
-  const printEntry = async (h: any, mode: "print" | "pdf") => {
+  const printEntry = async (h: any, mode: "print" | "pdf" | "preview") => {
     try {
       const dbLines: any[] = await sqlite.getAllAsync(
-        "SELECT account_code, account_name, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY id",
+        "SELECT account_code, account_name, debit, credit, party_type, party_name, line_desc, currency_code, foreign_debit, foreign_credit FROM journal_lines WHERE entry_id = ? ORDER BY id",
         [h.id]
       );
+      const isAuto = !!(h.source_type && h.source_type !== "manual");
+      const srcLabel = isAuto ? SOURCE_LABELS[String(h.source_type)] || "قيد آلي" : "يدوي";
+      const mappedLines = (dbLines || []).map((l: any) => ({
+        accountCode: String(l.account_code || ""),
+        accountName: String(l.account_name || ""),
+        debit: Number(l.debit) || 0,
+        credit: Number(l.credit) || 0,
+        partyType: l.party_type || null,
+        partyName: l.party_name || null,
+        lineDesc: l.line_desc || null,
+        currencyCode: l.currency_code || null,
+        foreignDebit: l.foreign_debit != null ? Number(l.foreign_debit) : null,
+        foreignCredit: l.foreign_credit != null ? Number(l.foreign_credit) : null,
+      }));
+      if (mode === "preview") {
+        setPreviewEntry({
+          row: h,
+          data: {
+            entryNo: String(h.entry_no || ""),
+            createdAt: Number(h.created_at) || Date.now(),
+            description: String(h.description || ""),
+            totalDebit: Number(h.total_debit) || 0,
+            totalCredit: Number(h.total_credit) || 0,
+            sourceLabel: srcLabel,
+            isAuto,
+            baseCurrencyCode: baseCode,
+            lines: mappedLines,
+          },
+        });
+        return;
+      }
       const html = await buildJournalHtml({
         entryNo: String(h.entry_no || ""),
         createdAt: Number(h.created_at) || Date.now(),
         description: String(h.description || ""),
         totalDebit: Number(h.total_debit) || 0,
         totalCredit: Number(h.total_credit) || 0,
-        lines: (dbLines || []).map((l: any) => ({
-          accountCode: String(l.account_code || ""),
-          accountName: String(l.account_name || ""),
-          debit: Number(l.debit) || 0,
-          credit: Number(l.credit) || 0,
+        lines: mappedLines.map((l) => ({
+          accountCode: l.accountCode,
+          accountName: l.accountName,
+          debit: l.debit,
+          credit: l.credit,
         })),
       });
       const res =
@@ -1246,7 +1279,7 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
               const srcLabel = isAuto ? SOURCE_LABELS[String(h.source_type)] || "قيد آلي" : "يدوي";
               return (
                 <View key={h.id} style={[styles.histCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.histTop}>
+                  <Pressable onPress={() => printEntry(h, "preview")} style={styles.histTop}>
                     <View style={{ flex: 1, alignItems: "flex-end" }}>
                       <View style={styles.histTitleLine}>
                         <Text style={[styles.histName, { color: colors.text }]}>{h.description}</Text>
@@ -1281,34 +1314,50 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
                     <Text style={[styles.histAmount, { color: colors.blue }]}>
                       {fmtMoney(Number(h.total_debit) || 0)} {baseCode}
                     </Text>
-                  </View>
+                  </Pressable>
 
                   <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
                     <Pressable
-                      onPress={() => printEntry(h, "pdf")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="استعراض القيد"
+                      onPress={() => printEntry(h, "preview")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
-                      <Text style={[styles.actBtnText, { color: colors.blue }]}>PDF</Text>
+                      <Text style={styles.actIcon}>👁️</Text>
                     </Pressable>
                     <Pressable
-                      onPress={() => printEntry(h, "print")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="مشاركة PDF"
+                      onPress={() => printEntry(h, "pdf")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
-                      <Text style={[styles.actBtnText, { color: colors.text }]}>طباعة</Text>
+                      <Text style={styles.actIcon}>📄</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="طباعة"
+                      onPress={() => printEntry(h, "print")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>🖨️</Text>
                     </Pressable>
                     {!isAuto ? (
                       <>
                         <Pressable
+                          android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                          accessibilityLabel="تعديل"
                           onPress={() => editEntry(h)}
-                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF" }]}
+                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                         >
-                          <Text style={[styles.actBtnText, { color: colors.blue }]}>تعديل</Text>
+                          <Text style={styles.actIcon}>✏️</Text>
                         </Pressable>
                         <Pressable
+                          android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                          accessibilityLabel="حذف"
                           onPress={() => deleteEntry(h.id)}
                           style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
                         >
-                          <Text style={[styles.actBtnText, { color: colors.isDark ? "#FCA5A5" : "#DC2626" }]}>حذف</Text>
+                          <Text style={styles.actIcon}>🗑️</Text>
                         </Pressable>
                       </>
                     ) : null}
@@ -1319,6 +1368,25 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
           </View>
         )}
       </ScrollView>
+
+      {/* استعراض قيد اليومية مباشرة على الشاشة */}
+      <JournalPreviewModal
+        visible={!!previewEntry}
+        data={previewEntry?.data || null}
+        onClose={() => setPreviewEntry(null)}
+        onPrint={() => {
+          if (!previewEntry) return;
+          const row = previewEntry.row;
+          setPreviewEntry(null);
+          printEntry(row, "print");
+        }}
+        onSharePdf={() => {
+          if (!previewEntry) return;
+          const row = previewEntry.row;
+          setPreviewEntry(null);
+          printEntry(row, "pdf");
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -1381,13 +1449,8 @@ const styles = StyleSheet.create({
   srcBadgeText: { fontSize: 10, fontWeight: "800" },
   histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
   histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
-  histActionsBar: {
-    flexDirection: "row-reverse",
-    gap: 8,
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-  },
-  actBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 7 },
+  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
+  actBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  actIcon: { fontSize: 16 },
   actBtnText: { fontSize: 12, fontWeight: "800" },
 });

@@ -1,10 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { buildVoucherHtml, printHtml } from "../utils/printDocument";
+import { buildVoucherHtml, printHtml, shareHtmlAsPdf } from "../utils/printDocument";
+import VoucherPreviewModal, { VoucherPreviewData } from "./components/VoucherPreviewModal";
 import { useTheme } from "./ThemeContext";
 import { postVoucher, removeJournalPosting } from "../utils/accountingPostings";
 
@@ -18,6 +19,15 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 const getBalanceField = (currencyCode: string) => {
   return currencyCode === 'SAR' ? 'balance_sar' : 'balance_yer';
 };
+
+const fmtHistDate = (ts: number): string => {
+  if (!Number.isFinite(ts) || ts <= 0) return "—";
+  const d = new Date(ts);
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const fmtHistMoney = (v: number): string =>
+  (Number.isFinite(v) ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
@@ -51,10 +61,10 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<Row[]>([]);
 
-  const [selectedVoucher, setSelectedVoucher] = useState<Row | null>(null);
-
+  const [previewVoucher, setPreviewVoucher] = useState<VoucherPreviewData | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
   const [filterVType, setFilterVType] = useState<"all" | "receipt" | "payment">("all");
-  const [filterParty, setFilterParty] = useState<"all" | "customer" | "supplier">("all");
+  const [filterParty, setFilterParty] = useState<"all" | "customer" | "supplier" | "account">("all");
 
   useEffect(() => {
     (async () => {
@@ -95,11 +105,25 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
       const params: any[] = [];
       if (filterVType !== "all") { query += " AND voucher_type = ?"; params.push(filterVType); }
       if (filterParty !== "all") { query += " AND party_type = ?"; params.push(filterParty); }
-      query += " ORDER BY created_at DESC LIMIT 30";
+      query += " ORDER BY created_at DESC LIMIT 100";
       const rows: any = await sqlite.getAllAsync(query, params);
       setHistory(rows || []);
     } catch (e) { console.log("History error", e); }
   };
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return history;
+    return history.filter((h) => {
+      const cbName = cashboxes.find((c) => c.id === h.cashbox_id)?.name || "";
+      return (
+        String(h.voucher_no || "").toLowerCase().includes(q) ||
+        String(h.party_name || "").toLowerCase().includes(q) ||
+        String(h.description || "").toLowerCase().includes(q) ||
+        String(cbName).toLowerCase().includes(q)
+      );
+    });
+  }, [history, historySearch, cashboxes]);
 
   const symbol = currency?.symbol || currency?.code || "";
   const sarRate = currencies.find((c: any) => c.code === "SAR")?.exchangeRate || 140;
@@ -222,11 +246,42 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
     } finally { setSaving(false); }
   };
 
-  const printVoucher = async (h: any) => {
+  const buildVoucherPreviewData = (h: any): VoucherPreviewData => ({
+    voucherNo: String(h.voucher_no || ""),
+    voucherType: h.voucher_type === "payment" ? "payment" : "receipt",
+    createdAt: Number(h.created_at) || Date.now(),
+    partyName: h.party_name || "—",
+    cashboxName: cashboxes.find((c) => c.id === h.cashbox_id)?.name || "—",
+    amount: Number(h.amount) || 0,
+    currencySymbol: h.currency_code || "YER",
+    description: h.description || "",
+    partyType: h.party_type || null,
+    partyAmount: h.party_amount !== undefined && h.party_amount !== null ? Number(h.party_amount) : null,
+    partyCurrencyCode: h.party_currency_code || null,
+    partyExchangeRate: h.party_exchange_rate !== undefined && h.party_exchange_rate !== null ? Number(h.party_exchange_rate) : null,
+    exchangeRate: h.exchange_rate !== undefined && h.exchange_rate !== null ? Number(h.exchange_rate) : null,
+  });
+
+  const runVoucherOutput = async (data: VoucherPreviewData, mode: "print" | "share") => {
     try {
-      const html = await buildVoucherHtml({ voucherNo: h.voucher_no, voucherType: h.voucher_type, createdAt: h.created_at, partyName: h.party_name || "—", cashboxName: cashboxes.find(c=>c.id === h.cashbox_id)?.name || "—", amount: Number(h.amount), currencySymbol: h.currency_code || "YER", description: h.description });
-      printHtml(html);
-    } catch (e) { Alert.alert("تعذر الطباعة", String(e)); }
+      const html = await buildVoucherHtml(data);
+      const res =
+        mode === "share"
+          ? await shareHtmlAsPdf(html, `سند-${data.voucherNo || "مالي"}.pdf`)
+          : await printHtml(html);
+      if (!res.success && res.error) Alert.alert("تعذر التنفيذ", res.error);
+    } catch (e) {
+      Alert.alert("تعذر الطباعة", String(e));
+    }
+  };
+
+  const printVoucher = async (h: any, mode: "print" | "share" | "preview" = "print") => {
+    const data = buildVoucherPreviewData(h);
+    if (mode === "preview") {
+      setPreviewVoucher(data);
+      return;
+    }
+    await runVoucherOutput(data, mode);
   };
 
   const editVoucher = async (h: any) => {
@@ -248,7 +303,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
         if (partyCur) setPartyCurrency(partyCur);
       }
     }
-    setSelectedVoucher(null);
+    setPreviewVoucher(null);
   };
 
   const cancelEdit = () => {
@@ -457,85 +512,170 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
           )}
         </View>
 
-        {history.length > 0 && (
-          <>
-            <View style={styles.filterContainer}>
-              <View style={styles.filterRow}>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterVType("all")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterVType === "all" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterVType === "all" && { color: "#FFF" }]}>الكل</Text></Pressable>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterVType("receipt")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterVType === "receipt" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterVType === "receipt" && { color: "#FFF" }]}>قبض</Text></Pressable>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterVType("payment")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterVType === "payment" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterVType === "payment" && { color: "#FFF" }]}>دفع</Text></Pressable>
-              </View>
-              <View style={styles.filterRow}>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterParty("all")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterParty === "all" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterParty === "all" && { color: "#FFF" }]}>الكل</Text></Pressable>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterParty("customer")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterParty === "customer" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterParty === "customer" && { color: "#FFF" }]}>عملاء</Text></Pressable>
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => setFilterParty("supplier")} style={[styles.filterBtn, { backgroundColor: colors.surface, borderColor: colors.border }, filterParty === "supplier" && { backgroundColor: colors.blue, borderColor: colors.blue }]}><Text style={[styles.filterText, { color: colors.textMuted }, filterParty === "supplier" && { color: "#FFF" }]}>موردين</Text></Pressable>
-              </View>
-            </View>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>سجل السندات ({filteredHistory.length})</Text>
 
-            {history.map((h) => (
-              <Pressable key={h.id} onPress={() => setSelectedVoucher(h)} style={[styles.histRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <View style={styles.histActions}>
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={(e) => { e.stopPropagation(); printVoucher(h); }} style={[styles.iconBtn, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={{ fontSize: 14 }}>🖨️</Text></Pressable>
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={(e) => { e.stopPropagation(); editVoucher(h); }} style={[styles.iconBtn, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={{ fontSize: 14 }}>✏️</Text></Pressable>
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={(e) => { e.stopPropagation(); deleteVoucher(h.id); }} style={[styles.iconBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}><Text style={{ fontSize: 14 }}>🗑️</Text></Pressable>
+        <TextInput
+          style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text, marginBottom: 8 }]}
+          value={historySearch}
+          onChangeText={setHistorySearch}
+          placeholder="ابحث برقم السند أو اسم الطرف أو البيان..."
+          placeholderTextColor={colors.textMuted}
+          textAlign="right"
+        />
+
+        <View style={styles.filterRow}>
+          {([["all", "الكل"], ["receipt", "قبض"], ["payment", "دفع"]] as const).map(([k, lbl]) => (
+            <Pressable
+              key={k}
+              android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+              onPress={() => setFilterVType(k)}
+              style={[styles.filterChip, { backgroundColor: filterVType === k ? colors.blue : colors.surface, borderColor: filterVType === k ? colors.blue : colors.border }]}
+            >
+              <Text style={{ color: filterVType === k ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>{lbl}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.filterRow}>
+          {([["all", "الكل"], ["customer", "عملاء"], ["supplier", "موردين"], ["account", "حسابات"]] as const).map(([k, lbl]) => (
+            <Pressable
+              key={k}
+              android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+              onPress={() => setFilterParty(k)}
+              style={[styles.filterChip, { backgroundColor: filterParty === k ? colors.blue : colors.surface, borderColor: filterParty === k ? colors.blue : colors.border }]}
+            >
+              <Text style={{ color: filterParty === k ? "#FFFFFF" : colors.text, fontSize: 12, fontWeight: "700" }}>{lbl}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {filteredHistory.length === 0 ? (
+          <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد سندات مطابقة</Text>
+        ) : (
+          <View style={styles.list}>
+            {filteredHistory.map((h) => {
+              const isRec = h.voucher_type === "receipt";
+              const cbName = cashboxes.find((c) => c.id === h.cashbox_id)?.name || "";
+              const hasDiffParty =
+                h.party_amount !== undefined &&
+                h.party_amount !== null &&
+                (Math.abs(Number(h.party_amount) - Number(h.amount)) > 0.005 ||
+                  (h.party_currency_code && h.party_currency_code !== h.currency_code));
+              return (
+                <View key={h.id} style={[styles.histCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <Pressable onPress={() => printVoucher(h, "preview")} style={styles.histTop}>
+                    <View style={{ flex: 1, alignItems: "flex-end" }}>
+                      <View style={styles.histTitleLine}>
+                        <Text style={[styles.histName, { color: colors.text }]}>{h.party_name || "—"}</Text>
+                        <View
+                          style={[
+                            styles.srcBadge,
+                            {
+                              backgroundColor: isRec
+                                ? colors.isDark
+                                  ? "#064E3B"
+                                  : "#DCFCE7"
+                                : colors.isDark
+                                ? "#7C2D12"
+                                : "#FFF7ED",
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.srcBadgeText,
+                              { color: isRec ? (colors.isDark ? "#6EE7B7" : "#059669") : colors.orange },
+                            ]}
+                          >
+                            {isRec ? "قبض" : "دفع"}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.histMeta, { color: colors.textMuted }]}>
+                        {h.voucher_no} · {fmtHistDate(Number(h.created_at))}
+                        {cbName ? ` · ${cbName}` : ""}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: "flex-start" }}>
+                      <Text style={[styles.histAmount, { color: isRec ? colors.success : colors.danger }]}>
+                        {isRec ? "+" : "-"}
+                        {fmtHistMoney(Number(h.amount) || 0)} {h.currency_code || "YER"}
+                      </Text>
+                      {hasDiffParty && (
+                        <Text style={{ fontSize: 10, color: colors.textMuted, textAlign: "left", marginTop: 2 }}>
+                          الطرف: {fmtHistMoney(Number(h.party_amount) || 0)} {h.party_currency_code || h.currency_code || "YER"}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+
+                  <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="استعراض السند"
+                      onPress={() => printVoucher(h, "preview")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>👁️</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="مشاركة PDF"
+                      onPress={() => printVoucher(h, "share")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>📄</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="طباعة"
+                      onPress={() => printVoucher(h, "print")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>🖨️</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="تعديل"
+                      onPress={() => editVoucher(h)}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>✏️</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="حذف"
+                      onPress={() => deleteVoucher(h.id)}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                    >
+                      <Text style={styles.actIcon}>🗑️</Text>
+                    </Pressable>
+                  </View>
                 </View>
-                <View style={styles.histInfo}>
-                  <Text style={[styles.histName, { color: colors.text }]}>{h.party_name || "—"}</Text>
-                  <Text style={[styles.histMeta, { color: colors.blue }]}>{h.voucher_no} {h.currency_code ? `(${h.currency_code})` : ""}</Text>
-                  <Text style={[styles.histDate, { color: colors.textMuted }]}>{new Date(h.created_at).toLocaleString("ar-EG")}</Text>
-                </View>
-                <View style={{ alignItems: "flex-start" }}>
-                  <Text style={[styles.histAmount, { color: h.voucher_type === "receipt" ? colors.success : colors.danger }]}>
-                    {h.voucher_type === "receipt" ? "+" : "-"}{Number(h.amount).toFixed(2)}
-                  </Text>
-                  {h.party_amount !== undefined && h.party_amount !== null && Number(h.party_amount) !== Number(h.amount) && (
-                    <Text style={{ fontSize: 10, color: colors.textMuted, textAlign: "left", marginTop: 2 }}>
-                      الطرف: {Number(h.party_amount).toFixed(2)} {h.party_currency_code || h.currency_code || "YER"}
-                    </Text>
-                  )}
-                </View>
-              </Pressable>
-            ))}
-          </>
+              );
+            })}
+          </View>
         )}
       </ScrollView>
 
-      {/* ✅ نافذة تفاصيل السند */}
-      <Modal visible={!!selectedVoucher} transparent animationType="fade" onRequestClose={() => setSelectedVoucher(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>تفاصيل السند</Text>
-
-            {selectedVoucher && (
-              <View style={styles.modalDetails}>
-                <Text style={[styles.modalText, { color: colors.text }]}>نوع السند: {selectedVoucher.voucher_type === "receipt" ? "قبض" : "دفع"}</Text>
-                <Text style={[styles.modalText, { color: colors.text }]}>رقم السند: {selectedVoucher.voucher_no}</Text>
-                <Text style={[styles.modalText, { color: colors.text }]}>الطرف: {selectedVoucher.party_name || "—"}</Text>
-                <Text style={[styles.modalText, { color: colors.text }]}>الصندوق: {cashboxes.find(c => c.id === selectedVoucher.cashbox_id)?.name || "—"}</Text>
-                <Text style={[styles.modalText, { color: colors.text }]}>التاريخ: {new Date(selectedVoucher.created_at).toLocaleDateString("ar-EG")}</Text>
-                {selectedVoucher.description ? <Text style={[styles.modalText, { color: colors.text }]}>البيان: {selectedVoucher.description}</Text> : null}
-                <Text style={[styles.modalTotal, { color: selectedVoucher.voucher_type === "receipt" ? colors.success : colors.danger }]}>
-                  المبلغ: {Number(selectedVoucher.amount).toFixed(2)} {selectedVoucher.currency_code}
-                </Text>
-                {selectedVoucher.party_amount !== undefined && selectedVoucher.party_amount !== null && Number(selectedVoucher.party_amount) !== Number(selectedVoucher.amount) && (
-                  <Text style={[styles.modalText, { color: colors.textMuted, marginTop: 5, fontSize: 14 }]}>
-                    المخصوم من الطرف: {Number(selectedVoucher.party_amount).toFixed(2)} {selectedVoucher.party_currency_code || selectedVoucher.currency_code || "YER"} — سعر الصرف: {Number(selectedVoucher.party_exchange_rate || 1).toFixed(2)}
-                  </Text>
-                )}
-              </View>
-            )}
-
-            <View style={styles.modalActions}>
-              <Pressable style={[styles.modalBtn, { backgroundColor: colors.blue }]} onPress={() => { printVoucher(selectedVoucher); setSelectedVoucher(null); }}>
-                <Text style={styles.modalBtnText}>🖨️ طباعة</Text>
-              </Pressable>
-              <Pressable style={[styles.modalBtn, { backgroundColor: colors.textMuted }]} onPress={() => setSelectedVoucher(null)}>
-                <Text style={styles.modalBtnText}>إغلاق</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* استعراض السند مباشرة على الشاشة */}
+      <VoucherPreviewModal
+        visible={!!previewVoucher}
+        data={previewVoucher}
+        onClose={() => setPreviewVoucher(null)}
+        onPrint={() => {
+          if (!previewVoucher) return;
+          const d = previewVoucher;
+          setPreviewVoucher(null);
+          runVoucherOutput(d, "print");
+        }}
+        onSharePdf={() => {
+          if (!previewVoucher) return;
+          const d = previewVoucher;
+          setPreviewVoucher(null);
+          runVoucherOutput(d, "share");
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -567,27 +707,20 @@ const styles = StyleSheet.create({
   suggestName: { fontWeight: "700", textAlign: "right", fontSize: 13 },
   suggestMeta: { fontSize: 11, textAlign: "right", marginTop: 2 },
   suggestEmpty: { padding: 12, textAlign: "right", fontSize: 12 },
-  histRow: { borderWidth: 1, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  histInfo: { flex: 1, alignItems: "flex-end", paddingRight: 10 },
+  sectionTitle: { fontSize: 16, marginTop: 22, marginBottom: 8, textAlign: "right", width: "100%", fontFamily: "CodecBold" },
+  empty: { textAlign: "center", fontSize: 13, padding: 18 },
+  filterRow: { flexDirection: "row-reverse", gap: 6, marginBottom: 8, flexWrap: "wrap" },
+  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderRadius: 8 },
+  list: { gap: 8 },
+  histCard: { borderWidth: 1, borderRadius: 10, padding: 11, marginBottom: 2 },
+  histTop: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "flex-start", gap: 10 },
+  histTitleLine: { flexDirection: "row-reverse", alignItems: "center", gap: 6, flexWrap: "wrap" },
   histName: { fontWeight: "700", fontSize: 14, textAlign: "right" },
-  histMeta: { fontSize: 11, marginTop: 2, textAlign: "right", fontWeight: "600" },
-  histDate: { fontSize: 10, marginTop: 2, textAlign: "right" },
-  histAmount: { fontWeight: "800", fontSize: 16, textAlign: "left" },
-  histActions: { flexDirection: "row", gap: 6, alignItems: "center" },
-  iconBtn: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 8, minWidth: 36, alignItems: "center" },
-  filterContainer: { marginBottom: 15, gap: 8, marginTop: 16 },
-  filterRow: { flexDirection: "row-reverse", gap: 8 },
-  filterBtn: { flex: 1, borderWidth: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center" },
-  filterText: { fontSize: 12, fontWeight: "700" },
-
-  // ✅ تنسيقات النافذة المنبثقة
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 20 },
-  modalContent: { width: "100%", borderRadius: 16, padding: 20, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 5 },
-  modalTitle: { fontSize: 20, fontFamily: "CodecBold", textAlign: "center", marginBottom: 15 },
-  modalDetails: { marginBottom: 20, gap: 8 },
-  modalText: { fontSize: 16, textAlign: "right" },
-  modalTotal: { fontSize: 18, fontWeight: "bold", textAlign: "right", marginTop: 10 },
-  modalActions: { flexDirection: "row-reverse", gap: 10, marginBottom: 10 },
-  modalBtn: { flex: 1, paddingVertical: 12, borderRadius: 10, alignItems: "center" },
-  modalBtnText: { color: "#FFF", fontWeight: "bold", fontSize: 14 },
+  srcBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5 },
+  srcBadgeText: { fontSize: 10, fontWeight: "800" },
+  histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
+  histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
+  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
+  actBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  actIcon: { fontSize: 16 },
 });

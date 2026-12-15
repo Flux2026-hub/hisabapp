@@ -516,7 +516,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                       android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                       accessibilityLabel="استعراض الفاتورة"
                       onPress={() => printInvoiceById(h.id, "preview")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#0C4A6E" : "#E0F2FE" }]}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
                       <Text style={styles.actIcon}>👁️</Text>
                     </Pressable>
@@ -524,7 +524,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                       android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                       accessibilityLabel="مشاركة PDF"
                       onPress={() => printInvoiceById(h.id, "share")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
                       <Text style={styles.actIcon}>📄</Text>
                     </Pressable>
@@ -532,7 +532,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                       android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                       accessibilityLabel="طباعة"
                       onPress={() => printInvoiceById(h.id, "print")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
                       <Text style={styles.actIcon}>🖨️</Text>
                     </Pressable>
@@ -540,7 +540,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                       android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                       accessibilityLabel="مرتجع"
                       onPress={() => setReturnInvoiceId(h.id)}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" }]}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
                       <Text style={styles.actIcon}>↩️</Text>
                     </Pressable>
@@ -548,7 +548,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                       android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                       accessibilityLabel="تعديل"
                       onPress={() => editInvoice(h.id)}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF" }]}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
                     >
                       <Text style={styles.actIcon}>✏️</Text>
                     </Pressable>
