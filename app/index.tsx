@@ -8,6 +8,7 @@ import { ReportKey } from "../src/ui/reports";
 import SettingsModule from "../src/ui/SettingsModule";
 import GlobalSearchModal, { SearchNavigateAction } from "../src/ui/components/GlobalSearchModal";
 import QuickNavBar, { QUICK_NAV_ITEMS } from "../src/ui/components/QuickNavBar";
+import CalculatorModal from "../src/ui/components/CalculatorModal";
 import PromoCarousel from "../src/ui/components/PromoCarousel";
 import { FONTS } from "../src/ui/theme";
 import { sqlite } from "../src/db/local";
@@ -62,6 +63,7 @@ export default function HomeScreen() {
   const [accountingVisited, setAccountingVisited] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickNavOpen, setQuickNavOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [navHeight, setNavHeight] = useState(84);
   const [sarRate, setSarRate] = useState(140);
   const scrollRef = useRef<ScrollView>(null);
@@ -95,6 +97,10 @@ export default function HomeScreen() {
   };
 
   const goBackStep = (): boolean => {
+    if (calcOpen) {
+      setCalcOpen(false);
+      return true;
+    }
     if (searchOpen) {
       setSearchOpen(false);
       return true;
@@ -191,7 +197,7 @@ export default function HomeScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", goBackStep);
     return () => sub.remove();
-  }, [route, navStack, searchOpen, quickNavOpen]);
+  }, [route, navStack, searchOpen, quickNavOpen, calcOpen]);
 
   const canGoBack = navStack.length > 0 || route.tab !== "home";
 
@@ -351,7 +357,44 @@ export default function HomeScreen() {
           <Text style={[styles.navText, { color: tab === "accounting" ? colors.orange : colors.textMuted, fontFamily: tab === "accounting" ? "CodecBold" : "Alexandria-Regular" }]}>المحاسبة</Text>
         </Pressable>
 
-        <View style={{ width: 42 }} />
+        <Pressable
+          onPress={() => {
+            setSearchOpen(false);
+            setQuickNavOpen((v) => !v);
+          }}
+          accessibilityLabel={quickNavOpen ? "إغلاق الوصول السريع" : "الوصول السريع"}
+          style={styles.navItem}
+        >
+          <View
+            style={[
+              styles.centerNavIcon,
+              {
+                backgroundColor: quickNavOpen
+                  ? "#F97316"
+                  : colors.isDark
+                  ? "#1E3A5F"
+                  : "#0B2545",
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={quickNavOpen ? "close" : "apps"}
+              size={22}
+              color="#FFFFFF"
+            />
+          </View>
+          <Text
+            style={[
+              styles.navText,
+              {
+                color: quickNavOpen ? colors.orange : colors.textMuted,
+                fontFamily: quickNavOpen ? "CodecBold" : "Alexandria-Regular",
+              },
+            ]}
+          >
+            السريع
+          </Text>
+        </Pressable>
 
         <Pressable onPress={() => { setQuickNavOpen(false); setSearchOpen(true); }} style={styles.navItem}>
           <View style={styles.navIconWrapper}>
@@ -368,10 +411,9 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      {/* 4. الزر العائم + الشريط المستطيل للتنقل السريع بين الشاشات */}
+      {/* 4. الشريط المستطيل للتنقل السريع بين الشاشات */}
       <QuickNavBar
         open={quickNavOpen}
-        onToggle={() => setQuickNavOpen((v) => !v)}
         onClose={() => setQuickNavOpen(false)}
         activeId={getRouteActiveId(route)}
         currentTitle={getRouteTitle(route)}
@@ -380,8 +422,15 @@ export default function HomeScreen() {
           goBackStep();
         }}
         onSelect={handleQuickNavSelect}
+        onOpenCalculator={() => {
+          setQuickNavOpen(false);
+          setCalcOpen(true);
+        }}
         navHeight={navHeight}
       />
+
+      {/* 5. الآلة الحاسبة السريعة */}
+      <CalculatorModal visible={calcOpen} onClose={() => setCalcOpen(false)} />
 
       {/* 5. البحث الشامل مع التنقل المباشر والاستعراض */}
       <GlobalSearchModal
@@ -424,17 +473,21 @@ const styles = StyleSheet.create({
     right: 0, 
     flexDirection: "row-reverse", 
     justifyContent: "space-around", 
+    alignItems: "center",
     paddingVertical: 10, 
     paddingBottom: 25, 
     borderTopWidth: 1,
-    elevation: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
     zIndex: 25,
   },
   navItem: { alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   navIconWrapper: { padding: 8, borderRadius: 20, marginBottom: 4 },
+  centerNavIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
   navText: { fontSize: 12, marginTop: 2 },
 });

@@ -1,7 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   Animated,
-  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -41,221 +40,190 @@ export const QUICK_NAV_ITEMS: QuickNavItem[] = [
 
 type Props = {
   open: boolean;
-  onToggle: () => void;
   onClose: () => void;
   activeId: string;
   currentTitle: string;
   canGoBack: boolean;
   onBack: () => void;
   onSelect: (id: string) => void;
+  onOpenCalculator: () => void;
   navHeight: number;
 };
 
 export default function QuickNavBar({
   open,
-  onToggle,
   onClose,
   activeId,
   currentTitle,
   canGoBack,
   onBack,
   onSelect,
+  onOpenCalculator,
   navHeight,
 }: Props) {
   const { colors } = useTheme();
-  const [kbVisible, setKbVisible] = useState(false);
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const s1 = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
-    const s2 = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
-    return () => {
-      s1.remove();
-      s2.remove();
-    };
-  }, []);
-
-  useEffect(() => {
-    Animated.spring(anim, {
+    Animated.timing(anim, {
       toValue: open ? 1 : 0,
+      duration: 160,
       useNativeDriver: true,
-      friction: 8,
-      tension: 90,
     }).start();
   }, [open, anim]);
 
-  if (kbVisible && !open) return null;
+  if (!open) return null;
 
-  const fabBottom = Math.max(52, navHeight - 25);
-  const barBottom = fabBottom + 58;
-
+  const barBottom = Math.max(66, navHeight + 8);
   const translateY = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [20, 0],
+    outputRange: [14, 0],
   });
+
+  const pillBg = colors.isDark ? "#1E293B" : "#F2F5F8";
 
   return (
     <>
-      {/* خلفية شفافة لإغلاق الشريط عند الضغط خارج المستطيل */}
-      {open && (
-        <Pressable
-          onPress={onClose}
-          style={styles.backdrop}
-          accessibilityLabel="إغلاق شريط التنقل السريع"
-        />
-      )}
+      {/* خلفية خفيفة فوق الشريط السفلي فقط لإغلاق القائمة عند الضغط خارجها */}
+      <Pressable
+        onPress={onClose}
+        style={[styles.backdrop, { bottom: navHeight }]}
+        accessibilityLabel="إغلاق شريط التنقل السريع"
+      />
 
-      {/* الشريط المستطيل العائم لعناوين الشاشات */}
-      {open && (
-        <Animated.View
+      {/* الشريط المستطيل العائم بدون ظلال مزعجة */}
+      <Animated.View
+        style={[
+          styles.barWrapper,
+          {
+            bottom: barBottom,
+            opacity: anim,
+            transform: [{ translateY }],
+          },
+        ]}
+        pointerEvents="box-none"
+      >
+        <View
           style={[
-            styles.barWrapper,
+            styles.rectBar,
             {
-              bottom: barBottom,
-              opacity: anim,
-              transform: [{ translateY }],
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
             },
           ]}
-          pointerEvents="box-none"
         >
-          <View
-            style={[
-              styles.rectBar,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {/* سطر علوي مصغّر: زر الرجوع خطوة + المسار الحالي + قائمة المحاسبة */}
-            <View style={[styles.barHeader, { borderBottomColor: colors.border }]}>
-              <View style={styles.barHeaderRight}>
-                {canGoBack && (
-                  <Pressable
-                    android_ripple={{ color: "rgba(0,0,0,0.08)" }}
-                    onPress={() => {
-                      onClose();
-                      onBack();
-                    }}
-                    style={[
-                      styles.miniBtn,
-                      { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" },
-                    ]}
-                  >
-                    <MaterialCommunityIcons
-                      name="arrow-right"
-                      size={14}
-                      color={colors.blue}
-                    />
-                    <Text style={[styles.miniBtnText, { color: colors.blue }]}>
-                      رجوع
-                    </Text>
-                  </Pressable>
-                )}
+          {/* سطر علوي: رجوع · الكل · الحاسبة + اسم الشاشة الحالية */}
+          <View style={[styles.barHeader, { borderBottomColor: colors.border }]}>
+            <Text
+              style={[styles.currentLabel, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
+              {currentTitle}
+            </Text>
+
+            <View style={styles.barHeaderBtns}>
+              <Pressable
+                android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                onPress={() => {
+                  onClose();
+                  onOpenCalculator();
+                }}
+                style={[styles.miniBtn, { backgroundColor: pillBg }]}
+              >
+                <MaterialCommunityIcons
+                  name="calculator-variant-outline"
+                  size={15}
+                  color="#F97316"
+                />
+                <Text style={[styles.miniBtnText, { color: colors.text }]}>
+                  الحاسبة
+                </Text>
+              </Pressable>
+
+              <Pressable
+                android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                onPress={() => {
+                  onClose();
+                  onSelect("accounting:menu");
+                }}
+                style={[styles.miniBtn, { backgroundColor: pillBg }]}
+              >
+                <MaterialCommunityIcons
+                  name="view-grid-outline"
+                  size={14}
+                  color={colors.text}
+                />
+                <Text style={[styles.miniBtnText, { color: colors.text }]}>
+                  الكل
+                </Text>
+              </Pressable>
+
+              {canGoBack && (
                 <Pressable
                   android_ripple={{ color: "rgba(0,0,0,0.08)" }}
                   onPress={() => {
                     onClose();
-                    onSelect("accounting:menu");
+                    onBack();
+                  }}
+                  style={[styles.miniBtn, { backgroundColor: pillBg }]}
+                >
+                  <MaterialCommunityIcons
+                    name="arrow-right"
+                    size={14}
+                    color={colors.blue}
+                  />
+                  <Text style={[styles.miniBtnText, { color: colors.blue }]}>
+                    رجوع
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          {/* شريط عناوين الشاشات — يبدأ من اليمين بأهم الشاشات */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {QUICK_NAV_ITEMS.map((item) => {
+              const isActive = activeId === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                  onPress={() => {
+                    onClose();
+                    onSelect(item.id);
                   }}
                   style={[
-                    styles.miniBtn,
-                    { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" },
+                    styles.chip,
+                    {
+                      backgroundColor: isActive ? "#0B2545" : pillBg,
+                      borderColor: isActive ? "#F97316" : colors.border,
+                    },
                   ]}
                 >
                   <MaterialCommunityIcons
-                    name="view-grid-outline"
-                    size={14}
-                    color={colors.text}
+                    name={item.icon}
+                    size={16}
+                    color={isActive ? "#F97316" : colors.blue}
                   />
-                  <Text style={[styles.miniBtnText, { color: colors.text }]}>
-                    الكل
-                  </Text>
-                </Pressable>
-              </View>
-
-              <Text
-                style={[styles.currentLabel, { color: colors.textMuted }]}
-                numberOfLines={1}
-              >
-                {currentTitle}
-              </Text>
-            </View>
-
-            {/* الشريط المستطيل الأفقي لعناوين الشاشات */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-              keyboardShouldPersistTaps="handled"
-            >
-              {QUICK_NAV_ITEMS.map((item) => {
-                const isActive = activeId === item.id;
-                return (
-                  <Pressable
-                    key={item.id}
-                    android_ripple={{ color: "rgba(0,0,0,0.08)" }}
-                    onPress={() => {
-                      onClose();
-                      onSelect(item.id);
-                    }}
+                  <Text
                     style={[
-                      styles.chip,
-                      {
-                        backgroundColor: isActive
-                          ? "#0B2545"
-                          : colors.isDark
-                          ? "#0F172A"
-                          : "#F2F5F8",
-                        borderColor: isActive ? "#F97316" : colors.border,
-                      },
+                      styles.chipText,
+                      { color: isActive ? "#FFFFFF" : colors.text },
                     ]}
                   >
-                    <MaterialCommunityIcons
-                      name={item.icon}
-                      size={16}
-                      color={isActive ? "#F97316" : colors.blue}
-                    />
-                    <Text
-                      style={[
-                        styles.chipText,
-                        { color: isActive ? "#FFFFFF" : colors.text },
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </Animated.View>
-      )}
-
-      {/* الزر العائم الدائري في منتصف الحافة العلوية للشريط السفلي */}
-      <View
-        style={[styles.fabContainer, { bottom: fabBottom }]}
-        pointerEvents="box-none"
-      >
-        <Pressable
-          android_ripple={{ color: "rgba(255,255,255,0.2)", borderless: true }}
-          onPress={onToggle}
-          accessibilityLabel={open ? "إغلاق شريط التنقل" : "فتح شريط التنقل السريع"}
-          style={[
-            styles.fab,
-            {
-              backgroundColor: open ? "#F97316" : "#0B2545",
-              borderColor: colors.surface,
-            },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name={open ? "close" : "apps"}
-            size={24}
-            color="#FFFFFF"
-          />
-        </Pressable>
-      </View>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </Animated.View>
     </>
   );
 }
@@ -266,8 +234,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(11, 37, 69, 0.22)",
+    backgroundColor: "rgba(11, 37, 69, 0.14)",
     zIndex: 30,
   },
   barWrapper: {
@@ -277,35 +244,30 @@ const styles = StyleSheet.create({
     zIndex: 35,
   },
   rectBar: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1.2,
     overflow: "hidden",
-    elevation: 14,
-    shadowColor: "#0B2545",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
   },
   barHeader: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     gap: 8,
   },
-  barHeaderRight: {
-    flexDirection: "row-reverse",
+  barHeaderBtns: {
+    flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   miniBtn: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 8,
   },
   miniBtnText: {
@@ -316,17 +278,17 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: "700",
     flex: 1,
-    textAlign: "left",
+    textAlign: "right",
   },
   chipsRow: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 10,
     paddingVertical: 10,
     gap: 8,
   },
   chip: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 12,
@@ -337,25 +299,5 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12.5,
     fontWeight: "800",
-  },
-  fabContainer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    alignItems: "center",
-    zIndex: 40,
-  },
-  fab: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    borderWidth: 3,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 16,
-    shadowColor: "#0B2545",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
   },
 });
