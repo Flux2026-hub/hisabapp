@@ -193,7 +193,13 @@ export async function shareHtmlAsPdf(
 ): Promise<PrintResult> {
   try {
     const finalHtml = await injectEmbeddedFonts(html);
-    const { uri } = await Print.printToFileAsync({ html: finalHtml });
+    const sizeMatch = finalHtml.match(/<!--PDF_SIZE:(\d+)x(\d+)-->/);
+    const pdfOpts: any = { html: finalHtml };
+    if (sizeMatch) {
+      pdfOpts.width = Number(sizeMatch[1]);
+      pdfOpts.height = Number(sizeMatch[2]);
+    }
+    const { uri } = await Print.printToFileAsync(pdfOpts);
     const can = await Sharing.isAvailableAsync();
     if (!can) return { success: false, error: "المشاركة غير متوفرة" };
     await Sharing.shareAsync(uri, {
@@ -246,7 +252,7 @@ export type InvoicePrintLine = {
   unitPrice: number;
 };
 
-export type InvoiceTemplate = "classic" | "modern";
+export type InvoiceTemplate = "modern" | "a4_print" | "a5" | "thermal80" | "classic";
 
 export type InvoicePrintData = {
   type: "sales" | "purchase";
@@ -272,7 +278,10 @@ export type InvoicePrintData = {
 };
 
 export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> {
-  if (data.template === "modern") return buildModernInvoiceHtml(data);
+  if (data.template === "thermal80") return buildThermal80InvoiceHtml(data);
+  if (data.template === "a5") return buildModernInvoiceHtml(data, "a5");
+  if (data.template === "a4_print") return buildModernInvoiceHtml(data, "a4_print");
+  if (data.template === "modern" || !data.template) return buildModernInvoiceHtml(data, "screen");
   const s = await getSettings();
   const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
   const dateStr = fmtDocDate(data.createdAt);
@@ -366,7 +375,246 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
   </html>`;
 }
 
-async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
+function buildCompactPrintOverrides(variant: "screen" | "a4_print" | "a5"): string {
+  if (variant === "screen") return "";
+  if (variant === "a4_print") {
+    return `<style id="compact-a4-print">
+  @page { size: A4 portrait; margin: 0; }
+  html, body { -webkit-text-size-adjust: 100%; font-size: 9.8px; line-height: 1.42; }
+  .page { padding: 11mm 12mm 10mm 12mm; min-height: 294mm; }
+  .corner-decor { width: 205px; height: 136px; }
+  .header-table { margin-bottom: 13px; }
+  .v-sep { height: 76px; }
+  .logo-img { height: 84px; max-width: 196px; }
+  .company-name { font-size: 17px; }
+  .company-sub { font-size: 9.5px; margin-bottom: 6px; padding-bottom: 4px; }
+  .company-desc { font-size: 9.6px; margin-bottom: 5px; }
+  .contact-item { font-size: 9.2px; margin-top: 3px; }
+  .meta-band { margin-bottom: 11px; }
+  .doc-title { font-size: 16.5px; padding-bottom: 4px; }
+  .mini-table td { padding: 5px 9px; font-size: 9.5px; }
+  .mini-val.orange { font-size: 10.5px; }
+  .party-card { padding: 9px 12px; margin-bottom: 12px; }
+  .party-sep { height: 64px; }
+  .sec-head { margin-bottom: 5px; }
+  .sec-head td.title-col { font-size: 10.5px; }
+  .icon-badge { width: 22px; height: 22px; line-height: 20px; }
+  .field-row td { padding: 3px 0; font-size: 9.5px; }
+  .field-lbl { width: 70px; }
+  .items-wrap { margin-bottom: 12px; }
+  table.items thead th { font-size: 9.5px; padding: 7px 7px; }
+  table.items tbody td { font-size: 9.8px; padding: 7px 7px; }
+  .item-title { font-size: 10px; }
+  .item-sku { font-size: 8.5px; }
+  .summary-grid { margin-bottom: 14px; }
+  .side-card { padding: 8px 11px; }
+  .side-val { font-size: 9.5px; line-height: 1.45; }
+  table.totals td { padding: 6px 9px; font-size: 9.8px; }
+  tr.t-grand td.t-lbl { font-size: 10.5px; }
+  tr.t-grand td.t-val { font-size: 11.5px; }
+  .sig-row-grid { margin-bottom: 14px; }
+  .stamp-title { font-size: 9.5px; margin-bottom: 4px; }
+  .stamp-box { height: 58px; }
+  .qr-strip { margin-top: 9px; padding: 6px 8px; }
+  .qr-strip svg { width: 62px; height: 62px; }
+  .page-footer-anchor { padding-top: 10px; }
+  .thanks-table { margin-top: 10px; margin-bottom: 8px; }
+  .thanks-text { font-size: 11px; }
+  .footer-strip { padding-top: 7px; }
+  .footer-strip td { font-size: 9px; }
+</style>`;
+  }
+  return `<!--PDF_SIZE:420x595--><style id="compact-a5-print">
+  @page { size: A5 portrait; margin: 0; }
+  html, body { -webkit-text-size-adjust: 100%; font-size: 8.5px; line-height: 1.38; }
+  .page { padding: 8mm 9mm 7mm 9mm; min-height: 207mm; }
+  .corner-decor { width: 155px; height: 102px; }
+  .header-table { margin-bottom: 9px; }
+  .v-sep { height: 60px; }
+  .logo-img { height: 62px; max-width: 146px; }
+  .company-name { font-size: 14px; }
+  .company-sub { font-size: 8.3px; margin-top: 2px; margin-bottom: 5px; padding-bottom: 3px; }
+  .company-desc { font-size: 8.4px; margin-top: -2px; margin-bottom: 4px; }
+  .contact-item { font-size: 7.9px; margin-top: 2px; }
+  .c-icon { width: 9px; height: 9px; margin-left: 4px; }
+  .meta-band { margin-bottom: 8px; }
+  .doc-title { font-size: 13.5px; padding-bottom: 3px; border-bottom-width: 2px; }
+  .mini-card { border-radius: 7px; }
+  .mini-table td { padding: 4px 7px; font-size: 8.2px; }
+  .mini-val.orange { font-size: 9px; }
+  .party-card { padding: 7px 10px; margin-bottom: 9px; border-radius: 7px; }
+  .party-sep { height: 52px; }
+  .sec-head { margin-bottom: 4px; }
+  .sec-head td.icon-col { width: 20px; }
+  .sec-head td.gap-col { width: 5px; }
+  .sec-head td.title-col { font-size: 9px; }
+  .icon-badge { width: 20px; height: 20px; line-height: 18px; border-radius: 5px; }
+  .icon-badge svg { width: 11px; height: 11px; }
+  .field-row td { padding: 2px 0; font-size: 8.2px; }
+  .field-lbl { width: 60px; }
+  .items-wrap { margin-bottom: 9px; border-radius: 7px; }
+  table.items thead th { font-size: 8.2px; padding: 5.5px 5px; border-bottom-width: 2px; }
+  .num-head-pill { padding: 0 6px; }
+  table.items tbody td { font-size: 8.4px; padding: 5.5px 5px; }
+  .item-title { font-size: 8.7px; }
+  .item-sku { font-size: 7.4px; }
+  .summary-grid { margin-bottom: 10px; }
+  .side-card { padding: 6px 9px; border-radius: 7px; }
+  .side-val { font-size: 8.1px; line-height: 1.4; }
+  .totals-wrap { border-radius: 7px; }
+  table.totals td { padding: 4.5px 7px; font-size: 8.4px; }
+  tr.t-grand td.t-lbl { font-size: 8.9px; }
+  tr.t-grand td.t-val { font-size: 9.8px; }
+  .sig-row-grid { margin-bottom: 9px; }
+  .stamp-title { font-size: 8.2px; margin-bottom: 3px; }
+  .stamp-box { height: 44px; border-radius: 7px; }
+  .qr-strip { margin-top: 7px; padding: 5px 7px; gap: 7px; border-radius: 6px; }
+  .qr-strip svg { width: 52px; height: 52px; }
+  .page-footer-anchor { padding-top: 7px; }
+  .thanks-table { margin-top: 7px; margin-bottom: 6px; }
+  .thanks-text { font-size: 9.5px; padding: 0 9px; }
+  .footer-strip { padding-top: 5px; }
+  .footer-strip td { font-size: 7.8px; }
+  .orange-badge { width: 17px; height: 17px; line-height: 15px; border-radius: 4px; margin-left: 4px; }
+  .orange-badge svg { width: 10px; height: 10px; }
+</style>`;
+}
+
+async function buildThermal80InvoiceHtml(data: InvoicePrintData): Promise<string> {
+  const s = await getSettings();
+  const logo = s.showLogo ? await getLogoBase64() : null;
+  const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
+  const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : "فاتورة مشتريات";
+  const dateStr = fmtDocDate(data.createdAt);
+  const symbol = data.currencySymbol || data.currencyCode;
+  const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
+  const discountAmt = Number(data.discountAmount || 0);
+  const subtotalAmt =
+    data.subtotal !== undefined && data.subtotal !== null
+      ? Number(data.subtotal)
+      : Number(data.total) + discountAmt;
+  const cleanNotes = (data.notes || "").trim();
+  const qrSvg = s.showQR ? buildInvoiceQrSvg(buildInvoiceQrPayload(s, data, dateStr), 92) : "";
+
+  const rows = data.lines
+    .map(
+      (l: InvoicePrintLine, idx: number) => `
+      <tr>
+        <td style="text-align:right;">
+          <div class="it-name">${idx + 1}. ${escHtml(l.itemName)}</div>
+          <div class="it-sub">${l.quantity} ${escHtml(l.unit)} × ${fmtMoney(l.unitPrice)}</div>
+        </td>
+        <td style="text-align:left; font-weight:800; white-space:nowrap;">${fmtMoney(l.quantity * l.unitPrice)}</td>
+      </tr>`
+    )
+    .join("");
+
+  const estHeightPt = Math.min(1800, Math.max(400, 320 + data.lines.length * 30 + (qrSvg ? 110 : 0) + (cleanNotes ? 45 : 0)));
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>${escHtml(docTitle)} ${escHtml(data.invoiceNo)}</title>
+<!--PDF_SIZE:227x${estHeightPt}-->
+<style>
+  @page { size: 80mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #FFFFFF;
+    color: #000000;
+    font-family: "IBM Plex Sans Arabic", "Cairo", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+    direction: rtl;
+    -webkit-text-size-adjust: 100%;
+    font-size: 9.5px;
+    line-height: 1.35;
+  }
+  .receipt { width: 74mm; margin: 0 auto; padding: 3mm 1.5mm 6mm; }
+  .center { text-align: center; }
+  .logo { max-height: 44px; max-width: 54mm; object-fit: contain; display: block; margin: 0 auto 4px; }
+  .co-ar { font-size: 13.5px; font-weight: 800; color: #000; }
+  .co-en { font-size: 9.5px; font-weight: 700; color: #222; }
+  .co-desc { font-size: 9px; font-weight: 700; color: #111; margin-top: 1px; }
+  .co-meta { font-size: 8.2px; color: #222; margin-top: 2px; line-height: 1.35; }
+  .sep { border-top: 1px dashed #000; margin: 6px 0; }
+  .sep-solid { border-top: 1.5px solid #000; margin: 6px 0; }
+  .doc-title { font-size: 11.5px; font-weight: 800; text-align: center; padding: 3px 0; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; margin: 6px 0; }
+  .kv { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+  .kv td { padding: 1.5px 0; font-size: 8.8px; vertical-align: top; }
+  .kv td.k { color: #222; font-weight: 700; width: 34%; }
+  .kv td.v { color: #000; font-weight: 800; text-align: left; }
+  .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
+  table.items { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.items thead th { font-size: 8.8px; font-weight: 800; padding: 4px 2px; border-top: 1px solid #000; border-bottom: 1px solid #000; }
+  table.items tbody td { padding: 4px 2px; border-bottom: 1px dotted #666; vertical-align: top; font-size: 9px; }
+  .it-name { font-weight: 700; color: #000; }
+  .it-sub { font-size: 8px; color: #333; margin-top: 1px; }
+  .tot { width: 100%; border-collapse: collapse; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .tot td { padding: 2.5px 0; font-size: 9.2px; }
+  .tot tr.grand td { font-size: 11.5px; font-weight: 800; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 5px 0; }
+  .notes { margin-top: 6px; padding: 4px 5px; border: 1px dashed #000; font-size: 8.5px; }
+  .qr-wrap { text-align: center; margin-top: 8px; }
+  .qr-wrap svg { display: block; margin: 0 auto; }
+  .footer { text-align: center; margin-top: 8px; padding-top: 5px; border-top: 1px dashed #000; font-size: 8.8px; font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="receipt">
+    <div class="center">
+      ${logo ? `<img class="logo" src="${logo}" />` : ""}
+      <div class="co-ar">${escHtml(s.companyNameAr || "فلوكس")}</div>
+      ${s.companyNameEn ? `<div class="co-en">${escHtml(s.companyNameEn)}</div>` : ""}
+      ${s.companyDescription?.trim() ? `<div class="co-desc">${escHtml(s.companyDescription.trim())}</div>` : ""}
+      <div class="co-meta">
+        ${s.companyAddress ? `<div>${escHtml(s.companyAddress)}</div>` : ""}
+        ${phones ? `<div>هاتف: <span class="ltr">${escHtml(phones)}</span></div>` : ""}
+        ${s.taxNumber ? `<div>الرقم الضريبي: <span class="ltr">${escHtml(s.taxNumber)}</span></div>` : ""}
+        ${s.commercialRegister ? `<div>السجل التجاري: <span class="ltr">${escHtml(s.commercialRegister)}</span></div>` : ""}
+      </div>
+    </div>
+
+    <div class="doc-title">${escHtml(docTitle)}</div>
+
+    <table class="kv">
+      <tr><td class="k">رقم الفاتورة:</td><td class="v"><span class="ltr">${escHtml(data.invoiceNo)}</span></td></tr>
+      <tr><td class="k">التاريخ:</td><td class="v"><span class="ltr">${escHtml(dateStr)}</span></td></tr>
+      <tr><td class="k">${escHtml(data.partyLabel)}:</td><td class="v">${escHtml(data.partyName)}</td></tr>
+      ${data.partyPhone ? `<tr><td class="k">الجوال:</td><td class="v"><span class="ltr">${escHtml(data.partyPhone)}</span></td></tr>` : ""}
+      <tr><td class="k">الدفع:</td><td class="v">${paymentLabel}${data.cashboxName ? ` · ${escHtml(data.cashboxName)}` : ""}</td></tr>
+      <tr><td class="k">العملة:</td><td class="v"><span class="ltr">${escHtml(data.currencyCode)}</span>${!data.isBase ? ` (صرف ${Number(data.exchangeRate || 1).toFixed(4)})` : ""}</td></tr>
+    </table>
+
+    <table class="items">
+      <thead>
+        <tr>
+          <th style="text-align:right;">الصنف / الكمية × السعر</th>
+          <th style="text-align:left;">الإجمالي</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+
+    <table class="tot">
+      ${discountAmt > 0 ? `
+      <tr><td>المجموع الفرعي</td><td style="text-align:left; font-weight:700;">${fmtMoney(subtotalAmt)} ${escHtml(symbol)}</td></tr>
+      <tr><td>الخصم${data.discountType === "percent" ? ` (${data.discountValue ?? 0}%)` : ""}</td><td style="text-align:left; font-weight:700;">- ${fmtMoney(discountAmt)} ${escHtml(symbol)}</td></tr>` : ""}
+      <tr class="grand">
+        <td>الإجمالي النهائي</td>
+        <td style="text-align:left;">${fmtMoney(data.total)} ${escHtml(symbol)}</td>
+      </tr>
+    </table>
+
+    ${cleanNotes ? `<div class="notes"><strong>ملاحظات:</strong> ${escHtml(cleanNotes)}</div>` : ""}
+    ${qrSvg ? `<div class="qr-wrap">${qrSvg}<div style="font-size:7.8px;margin-top:2px;">رمز التحقق الإلكتروني</div></div>` : ""}
+    <div class="footer">${escHtml(s.invoiceFooterText || "شكراً لتعاملكم معنا")}</div>
+  </div>
+</body>
+</html>`;
+}
+
+async function buildModernInvoiceHtml(data: InvoicePrintData, variant: "screen" | "a4_print" | "a5" = "screen"): Promise<string> {
   const s = await getSettings();
   const logo = s.showLogo ? await getLogoBase64() : null;
   const phones = [s.companyPhone1, s.companyPhone2].filter(Boolean).join(" / ");
@@ -711,6 +959,7 @@ async function buildModernInvoiceHtml(data: InvoicePrintData): Promise<string> {
     margin-left: 6px;
   }
 </style>
+${buildCompactPrintOverrides(variant)}
 </head>
 <body>
   ${cornerSvg}

@@ -4,6 +4,7 @@ import BrandBanner from "./components/BrandBanner";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
 import { buildInvoiceHtml, printHtml, shareHtmlAsPdf, type InvoicePrintData, type InvoiceTemplate } from "../utils/printDocument";
+import InvoicePreviewModal from "./components/InvoicePreviewModal";
 import SalesReturnScreen from "./SalesReturnScreen";
 import { useTheme } from "./ThemeContext";
 import SalesItemPicker from "./components/SalesItemPicker";
@@ -57,6 +58,8 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
 
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<Row[]>([]);
+  const [previewInvoice, setPreviewInvoice] = useState<InvoicePrintData | null>(null);
+  const [tplPicker, setTplPicker] = useState<{ data: InvoicePrintData; mode: "print" | "share"; fileName: string } | null>(null);
   const [historySearch, setHistorySearch] = useState("");
   const [historyFilter, setHistoryFilter] = useState<"all" | "cash" | "credit">("all");
   const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null);
@@ -145,20 +148,26 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
     return { type: "sales", invoiceNo, createdAt: parseLocalDateMs(dateStr), partyLabel: "العميل", partyName: customer.name, partyPhone: customer.phone || undefined, currencyCode: currency.code, currencySymbol: currency.symbol || currency.code, exchangeRate: Number(currency.exchangeRate) || 1, isBase: !!currency.isBase, paymentType, cashboxName: cashbox?.name, lines: lines.map((l) => ({ itemName: l.itemName, itemSku: l.itemSku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice })), subtotal, discountType, discountValue: Number(discountValue) || 0, discountAmount, total, notes: notes.trim() || undefined };
   };
 
-  const chooseInvoiceTemplate = (data: InvoicePrintData, mode: "print" | "share", fileName: string) => {
-    const run = async (template: InvoiceTemplate) => {
-      const html = await buildInvoiceHtml({ ...data, template });
-      if (mode === "print") await printHtml(html);
-      else await shareHtmlAsPdf(html, fileName);
-    };
-    Alert.alert("اختيار قالب الفاتورة", "اختر التصميم الذي تريد استخدامه", [
-      { text: "القالب السابق", onPress: () => run("classic") },
-      { text: "القالب الحديث", onPress: () => run("modern") },
-      { text: "إلغاء", style: "cancel" },
-    ]);
+  const runInvoiceTemplate = async (
+    tpl: InvoiceTemplate,
+    req: { data: InvoicePrintData; mode: "print" | "share"; fileName: string }
+  ) => {
+    setTplPicker(null);
+    try {
+      const html = await buildInvoiceHtml({ ...req.data, template: tpl });
+      const res = req.mode === "share" ? await shareHtmlAsPdf(html, req.fileName) : await printHtml(html);
+      if (!res.success && res.error) Alert.alert("خطأ", res.error);
+    } catch (e) {
+      Alert.alert("خطأ", String(e));
+    }
   };
 
-  const printInvoiceById = async (invoiceId: string, mode: "print" | "share" = "print") => {
+  const chooseInvoiceTemplate = (data: InvoicePrintData, mode: "print" | "share", fileName: string) => {
+    setSelectedInvoice(null);
+    setTplPicker({ data, mode, fileName });
+  };
+
+  const printInvoiceById = async (invoiceId: string, mode: "print" | "share" | "preview" = "print") => {
     try {
       const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
       const invLines: any = await sqlite.getAllAsync(`SELECT l.*, i.name as item_name, i.sku as item_sku, i.unit as item_unit FROM invoice_lines l LEFT JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ?`, [invoiceId]);
@@ -167,6 +176,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
       let partyPhone: string | undefined; if (inv.party_id) { const cRow: any = await sqlite.getFirstAsync("SELECT phone FROM customers WHERE id = ?", [inv.party_id]); partyPhone = cRow?.phone || undefined; }
 
       const data: InvoicePrintData = { type: "sales", invoiceNo: inv.invoice_no, createdAt: inv.created_at, partyLabel: "العميل", partyName: inv.party_name || "", partyPhone, currencyCode: inv.currency_code || "YER", currencySymbol: cur?.symbol || inv.currency_code || "YER", exchangeRate: Number(inv.exchange_rate) || 1, isBase: !!(cur?.is_base ?? cur?.isBase), paymentType: (inv.payment_type as "cash" | "credit") || "cash", cashboxName, lines: (invLines || []).map((l: any) => ({ itemName: l.item_name || l.description || "—", itemSku: l.item_sku || "", unit: l.item_unit || "", quantity: Number(l.quantity) || 0, unitPrice: Number(l.unit_price) || 0 })), subtotal: Number(inv.subtotal) || Number(inv.total) || 0, discountType: inv.discount_type || null, discountValue: Number(inv.discount_value) || 0, discountAmount: Number(inv.discount_amount) || 0, total: Number(inv.total) || 0, notes: inv.notes || undefined };
+      if (mode === "preview") { setPreviewInvoice(data); return; }
       chooseInvoiceTemplate(data, mode, `فاتورة-${data.invoiceNo}.pdf`);
       setSelectedInvoice(null);
     } catch (e) { Alert.alert("تعذر الطباعة", String(e)); }
@@ -488,7 +498,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
               const isCash = h.payment_type === "cash";
               return (
                 <View key={h.id} style={[styles.histCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <Pressable onPress={() => setSelectedInvoice(h)} style={styles.histTop}>
+                  <Pressable onPress={() => printInvoiceById(h.id, "preview")} style={styles.histTop}>
                     <View style={{ flex: 1, alignItems: "flex-end" }}>
                       <View style={styles.histTitleLine}>
                         <Text style={[styles.histName, { color: colors.text }]}>{h.party_name || "—"}</Text>
@@ -502,20 +512,53 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
                   </Pressable>
 
                   <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
-                    <Pressable onPress={() => printInvoiceById(h.id, "share")} style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}>
-                      <Text style={[styles.actBtnText, { color: colors.blue }]}>PDF</Text>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="استعراض الفاتورة"
+                      onPress={() => printInvoiceById(h.id, "preview")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#0C4A6E" : "#E0F2FE" }]}
+                    >
+                      <Text style={styles.actIcon}>👁️</Text>
                     </Pressable>
-                    <Pressable onPress={() => printInvoiceById(h.id, "print")} style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}>
-                      <Text style={[styles.actBtnText, { color: colors.text }]}>طباعة</Text>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="مشاركة PDF"
+                      onPress={() => printInvoiceById(h.id, "share")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>📄</Text>
                     </Pressable>
-                    <Pressable onPress={() => setReturnInvoiceId(h.id)} style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" }]}>
-                      <Text style={[styles.actBtnText, { color: colors.orange }]}>مرتجع</Text>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="طباعة"
+                      onPress={() => printInvoiceById(h.id, "print")}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#F2F5F8" }]}
+                    >
+                      <Text style={styles.actIcon}>🖨️</Text>
                     </Pressable>
-                    <Pressable onPress={() => editInvoice(h.id)} style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF" }]}>
-                      <Text style={[styles.actBtnText, { color: colors.blue }]}>تعديل</Text>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="مرتجع"
+                      onPress={() => setReturnInvoiceId(h.id)}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" }]}
+                    >
+                      <Text style={styles.actIcon}>↩️</Text>
                     </Pressable>
-                    <Pressable onPress={() => confirmDelete(h.id, h.invoice_no)} style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}>
-                      <Text style={[styles.actBtnText, { color: colors.isDark ? "#FCA5A5" : "#DC2626" }]}>حذف</Text>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="تعديل"
+                      onPress={() => editInvoice(h.id)}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF" }]}
+                    >
+                      <Text style={styles.actIcon}>✏️</Text>
+                    </Pressable>
+                    <Pressable
+                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      accessibilityLabel="حذف"
+                      onPress={() => confirmDelete(h.id, h.invoice_no)}
+                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                    >
+                      <Text style={styles.actIcon}>🗑️</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -552,6 +595,78 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
           </View>
         </View>
       </Modal>
+
+    
+      {/* نافذة اختيار نموذج الطباعة / المشاركة */}
+      <Modal visible={!!tplPicker} transparent animationType="fade" onRequestClose={() => setTplPicker(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 6 }]}>
+              {tplPicker?.mode === "share" ? "اختر نموذج الفاتورة (PDF)" : "اختر نموذج الفاتورة للطباعة"}
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.textMuted, textAlign: "center", marginBottom: 14 }}>
+              نموذج العرض على الهاتف محفوظ كما هو، ونماذج الطباعة بخطوط مصغّرة
+            </Text>
+
+            {tplPicker && (
+              <View style={{ gap: 8 }}>
+                {([
+                  { key: "modern" as InvoiceTemplate, title: "📱 عرض الهاتف (الأصلي كما هو)", sub: "نفس التصميم والخطوط الحالية للشاشة والمشاركة", accent: colors.blue },
+                  { key: "a4_print" as InvoiceTemplate, title: "🖨️ طباعة A4 (خطوط مصغّرة)", sub: "نفس التصميم تماماً بخطوط مصغّرة لورق A4", accent: colors.orange },
+                  { key: "a5" as InvoiceTemplate, title: "📄 طباعة A5 (خطوط مصغّرة)", sub: "نفس التصميم تماماً بمقاس ورق A5 وخطوط مصغّرة", accent: colors.orange },
+                  { key: "thermal80" as InvoiceTemplate, title: "🧾 طباعة حراري (80mm)", sub: "إيصال طابعة حرارية بعرض 80 مم", accent: "#059669" },
+                ]).map((opt) => (
+                  <Pressable
+                    key={opt.key}
+                    android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                    onPress={() => runInvoiceTemplate(opt.key, tplPicker)}
+                    style={{
+                      borderWidth: 1.2,
+                      borderColor: colors.border,
+                      borderRightWidth: 4,
+                      borderRightColor: opt.accent,
+                      borderRadius: 10,
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      backgroundColor: colors.isDark ? "#0F172A" : "#F8FAFC",
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: "800", color: colors.text, textAlign: "right" }}>{opt.title}</Text>
+                    <Text style={{ fontSize: 11, color: colors.textMuted, textAlign: "right", marginTop: 2 }}>{opt.sub}</Text>
+                  </Pressable>
+                ))}
+
+                <Pressable
+                  style={[styles.modalBtn, { backgroundColor: colors.textMuted, marginTop: 4 }]}
+                  onPress={() => setTplPicker(null)}
+                >
+                  <Text style={styles.modalBtnText}>إلغاء</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+    
+      {/* استعراض الفاتورة مباشرة على الشاشة */}
+      <InvoicePreviewModal
+        visible={!!previewInvoice}
+        data={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
+        onPrint={() => {
+          if (!previewInvoice) return;
+          const d = previewInvoice;
+          setPreviewInvoice(null);
+          chooseInvoiceTemplate(d, "print", `فاتورة-${d.invoiceNo}.pdf`);
+        }}
+        onSharePdf={() => {
+          if (!previewInvoice) return;
+          const d = previewInvoice;
+          setPreviewInvoice(null);
+          chooseInvoiceTemplate(d, "share", `فاتورة-${d.invoiceNo}.pdf`);
+        }}
+      />
 
     </KeyboardAvoidingView>
   );
@@ -611,8 +726,9 @@ const styles = StyleSheet.create({
   srcBadgeText: { fontSize: 10, fontWeight: "800" },
   histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
   histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
-  histActionsBar: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
-  actBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 7 },
+  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
+  actBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  actIcon: { fontSize: 16 },
   actBtnText: { fontSize: 12, fontWeight: "800" },
 
   // ✅ تنسيقات النافذة المنبثقة
