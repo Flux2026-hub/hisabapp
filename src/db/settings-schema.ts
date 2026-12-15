@@ -14,7 +14,7 @@ export const accountOpeningBalances = sqliteTable("account_opening_balances", {
   accountCode: text("account_code").notNull().unique(),
   debit: real("debit").notNull().default(0),
   credit: real("credit").notNull().default(0),
-  currencyCode: text("currency_code").notNull().default("SAR"),
+  currencyCode: text("currency_code").notNull().default("YER"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
@@ -23,6 +23,6 @@ export const itemOpeningBalances = sqliteTable("item_opening_balances", {
   itemId: text("item_id").notNull().unique(),
   quantity: real("quantity").notNull().default(0),
   unitCost: real("unit_cost").notNull().default(0),
-  warehouseId: text("warehouse_id").notNull().default("wip-main"),
+  warehouseId: text("warehouse_id").notNull().default("wh-wip"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });

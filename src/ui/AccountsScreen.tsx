@@ -46,7 +46,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
 
   // ✅ حالة الفترة الزمنية (افتراضياً من بداية العام)
   const [from, setFrom] = useState(new Date().getFullYear() + "-01-01");
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [to, setTo] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
 
   // ✅ حالة نافذة التفاصيل
   const [selectedAccount, setSelectedAccount] = useState<Row | null>(null);

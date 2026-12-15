@@ -17,7 +17,7 @@ export async function createLocalStockReceipt(input: { sourceName?: string; item
 export async function createLocalRecipe(input: { name: string; finishedItemId: string; outputQuantity: number; outputUnit: string; lines: Array<{ componentItemId: string; quantityPerOutput: number; unit: string; wastePercent: number }> }) {
   if (!input.name || input.lines.length === 0) throw new Error("الوصفة تحتاج اسمًا ومكونًا واحدًا على الأقل");
   const bomId = id(), now = new Date();
-  await db.insert(productBoms).values({ id: bomId, name: input.name, finishedItemId: input.finishedItemId, version: 1, outputQuantity: input.outputQuantity, outputUnit: input.outputUnit, effectiveFrom: now.toISOString().slice(0, 10), isActive: true });
+  await db.insert(productBoms).values({ id: bomId, name: input.name, finishedItemId: input.finishedItemId, version: 1, outputQuantity: input.outputQuantity, outputUnit: input.outputUnit, effectiveFrom: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`, isActive: true });
   await db.insert(productBomLines).values(input.lines.map((line) => ({ id: id(), bomId, ...line })));
   const operationId = id();
   await db.insert(syncQueue).values({ operationId, entityType: "recipe", entityId: bomId, operationType: "create", payload: JSON.stringify({ bomId, ...input }), status: "pending", attempts: 0, createdAt: now, updatedAt: now });

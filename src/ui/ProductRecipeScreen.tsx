@@ -74,7 +74,7 @@ export default function ProductRecipeScreen({ onBack }: { onBack: () => void }) 
       let currentBomId = bomId;
       if (!currentBomId) {
         currentBomId = newId();
-        await sqlite.runAsync(`INSERT INTO product_boms (id, name, finished_item_id, version, output_quantity, output_unit, effective_from, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [currentBomId, `تركيبة ${selectedFinished.name}`, selectedFinished.id, 1, qty, outputUnit, new Date().toISOString().slice(0, 10), 1]);
+        await sqlite.runAsync(`INSERT INTO product_boms (id, name, finished_item_id, version, output_quantity, output_unit, effective_from, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [currentBomId, `تركيبة ${selectedFinished.name}`, selectedFinished.id, 1, qty, outputUnit, (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })(), 1]);
         setBomId(currentBomId);
       } else {
         await sqlite.runAsync("UPDATE product_boms SET output_quantity = ?, output_unit = ? WHERE id = ?", [qty, outputUnit, currentBomId]);

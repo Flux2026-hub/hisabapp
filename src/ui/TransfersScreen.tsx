@@ -28,7 +28,7 @@ export default function TransfersScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => { loadData(); }, []);
   const loadData = async () => {
     try {
-      const rows: any[] = await sqlite.getAllAsync(`SELECT id,code,name,balance,COALESCE(currency_code,'YER') currency_code FROM cashboxes ORDER BY name`);
+      const rows: any[] = await sqlite.getAllAsync(`SELECT id,code,name,balance,COALESCE(currency_code,'YER') currency_code FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name`);
       setCashboxes((rows || []).map((r: any) => ({ id: String(r.id), code: String(r.code || ""), name: String(r.name || ""), balance: n(r.balance), currency_code: String(r.currency_code || "YER") })));
       await loadHistory();
     } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
@@ -48,7 +48,7 @@ export default function TransfersScreen({ onBack }: { onBack: () => void }) {
     try {
       const source = n(amount), r = different ? n(rate) : 1, target = source * r;
       if (!positive(source) || (different && !positive(r))) throw new Error("المبلغ وسعر الصرف يجب أن يكونا أكبر من صفر");
-      const when = new Date(`${date}T00:00:00`).getTime(); if (!Number.isFinite(when)) throw new Error("التاريخ غير صحيح");
+      const [ty, tm, td] = date.split("-").map(Number); const curT = new Date(); const when = ty && tm && td ? new Date(ty, tm - 1, td, curT.getHours(), curT.getMinutes(), curT.getSeconds()).getTime() : NaN; if (!Number.isFinite(when)) throw new Error("التاريخ غير صحيح");
       const transferId = editingId || newId();
       await sqlite.withTransactionAsync(async () => {
         if (editingId) {

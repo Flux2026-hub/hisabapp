@@ -119,7 +119,8 @@ export async function generateBackupFile(): Promise<{ success: boolean; uri?: st
       secureSettings,
     };
 
-    const date = new Date().toISOString().slice(0, 10);
+    const nowDate = new Date();
+    const date = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}-${String(nowDate.getDate()).padStart(2, "0")}`;
     const filename = `flux-backup-${date}.json`;
     const path = FileSystem.cacheDirectory + filename;
     await FileSystem.writeAsStringAsync(path, JSON.stringify(backup, null, 2), {

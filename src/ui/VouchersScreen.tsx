@@ -14,6 +14,14 @@ type VType = "receipt" | "payment";
 type PartyType = "none" | "customer" | "supplier" | "account";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+const toLocalDateStr = (d: Date = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parseLocalDateMs = (ymd: string) => {
+  if (!ymd) return Date.now();
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return Date.now();
+  const n = new Date();
+  return new Date(y, m - 1, d, n.getHours(), n.getMinutes(), n.getSeconds()).getTime();
+};
 
 
 const getBalanceField = (currencyCode: string) => {
@@ -33,7 +41,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
   const [vType, setVType] = useState<VType>("receipt");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [dateStr, setDateStr] = useState(new Date().toISOString().slice(0, 10));
+  const [dateStr, setDateStr] = useState(toLocalDateStr());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [partyType, setPartyType] = useState<PartyType>("none");
   const [partyRecord, setPartyRecord] = useState<Row | null>(null);
@@ -160,7 +168,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
     if (!cashbox || !currency || partyType === "none" || !partyRecord || !partyCurrency) return;
     setSaving(true);
     try {
-      const now = dateStr ? new Date(dateStr).getTime() : Date.now();
+      const now = parseLocalDateMs(dateStr);
       const amt = Number(amount);
       const cashRate = currency.isBase ? 1 : (Number(currency.exchangeRate) || 1);
       const partyAmount = Number(partyAmountStr);
@@ -285,7 +293,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   };
 
   const editVoucher = async (h: any) => {
-    setEditingId(h.id); setVType(h.voucher_type); setAmount(String(h.amount)); setDescription(h.description || ""); setPartyAmountStr(h.party_amount !== undefined && h.party_amount !== null ? String(h.party_amount) : ""); setPartyExchangeRateStr(h.party_exchange_rate !== undefined && h.party_exchange_rate !== null ? String(h.party_exchange_rate) : ""); setDateStr(h.created_at ? new Date(h.created_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setEditingId(h.id); setVType(h.voucher_type); setAmount(String(h.amount)); setDescription(h.description || ""); setPartyAmountStr(h.party_amount !== undefined && h.party_amount !== null ? String(h.party_amount) : ""); setPartyExchangeRateStr(h.party_exchange_rate !== undefined && h.party_exchange_rate !== null ? String(h.party_exchange_rate) : ""); setDateStr(h.created_at ? toLocalDateStr(new Date(Number(h.created_at))) : toLocalDateStr());
     setPartyType(h.party_type || "none");
     if (h.party_id && h.party_type !== "none") {
       let p = null;
@@ -307,7 +315,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   };
 
   const cancelEdit = () => {
-    setEditingId(null); setVType("receipt"); setAmount(""); setDescription(""); setDateStr(new Date().toISOString().slice(0, 10)); setPartyType("none"); setPartyRecord(null); setPartySearch(""); setCashbox(null); setCashboxSearch(""); setPartyAmountStr(""); setPartyCurrency(null); setPartyExchangeRateStr("");
+    setEditingId(null); setVType("receipt"); setAmount(""); setDescription(""); setDateStr(toLocalDateStr()); setPartyType("none"); setPartyRecord(null); setPartySearch(""); setCashbox(null); setCashboxSearch(""); setPartyAmountStr(""); setPartyCurrency(null); setPartyExchangeRateStr("");
   };
 
   const deleteVoucher = (id: string) => {
@@ -467,7 +475,7 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
           <MaterialCommunityIcons name="calendar" size={20} color={colors.textMuted} />
         </Pressable>
         {showDatePicker && (
-          <DateTimePicker value={dateStr ? new Date(dateStr) : new Date()} mode="date" display="default" onChange={(e, d) => { setShowDatePicker(Platform.OS === "ios"); if (d) setDateStr(d.toISOString().slice(0, 10)); }} />
+          <DateTimePicker value={dateStr ? new Date(parseLocalDateMs(dateStr)) : new Date()} mode="date" display="default" onChange={(e, d) => { setShowDatePicker(Platform.OS === "ios"); if (d) setDateStr(toLocalDateStr(d)); }} />
         )}
 
         <Text style={[styles.label, { color: colors.textMuted }]}>المبلغ المدفوع/المستلم ({symbol})</Text>

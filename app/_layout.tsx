@@ -9,7 +9,7 @@ import { ThemeProvider } from "../src/ui/ThemeContext";
 import { ToastProvider } from "../src/ui/ToastContext";
 import { runAutoBackup } from "../src/utils/autoBackup";
 import { checkAndSendAutoBackup } from "../src/utils/telegramAutoBackup";
-import { checkTelegramCommands } from "../src/utils/telegram";
+import { checkTelegramCommands, checkReminders } from "../src/utils/telegram";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 I18nManager.allowRTL(true);
@@ -40,6 +40,7 @@ export default function RootLayout() {
       isProcessingRef.current = true;
       try {
         await checkTelegramCommands();
+        await checkReminders();
       } catch (e) {
         console.error("Bot check error:", e);
       } finally {

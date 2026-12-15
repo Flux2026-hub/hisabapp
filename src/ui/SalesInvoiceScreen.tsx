@@ -371,7 +371,7 @@ export default function SalesInv({ onBack }: { onBack: () => void }) {
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, justifyContent: "center", height: 42 }]} onPress={() => setShowDatePicker(true)}>
           <Text style={{ textAlign: "right", color: colors.text, fontSize: 14 }}>{dateStr}</Text>
         </Pressable>
-        {showDatePicker && <DateTimePicker value={dateStr ? new Date(dateStr) : new Date()} mode="date" display="default" onChange={(e, d) => { setShowDatePicker(Platform.OS === 'ios'); if (d) setDateStr(d.toISOString().slice(0, 10)); }} />}
+        {showDatePicker && <DateTimePicker value={dateStr ? new Date(parseLocalDateMs(dateStr)) : new Date()} mode="date" display="default" onChange={(e, d) => { setShowDatePicker(Platform.OS === 'ios'); if (d) setDateStr(toLocalDateStr(d)); }} />}
 
         <Text style={[styles.label, { color: colors.textMuted }]}>العميل</Text>
         <TextInput
