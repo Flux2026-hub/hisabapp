@@ -262,7 +262,7 @@ export const parseArabicVoiceCommand = async (
   mimeType = "audio/ogg"
 ): Promise<{ transcript: string; parsed: ParsedCommand }> => {
   const ctx = await loadAccountingContext();
-  const model = await getGeminiModel("gemini-2.5-flash", JSON_CONFIG);
+  const model = await getGeminiModel("gemini-3.5-flash-lite", JSON_CONFIG);
   const prompt = buildPrompt(ctx, "voice");
 
   const result = await model.generateContent([
@@ -288,7 +288,7 @@ export const parseArabicCommand = async (text: string): Promise<ParsedCommand> =
     if (cached) return cached;
 
     const ctx = await loadAccountingContext();
-    const model = await getGeminiModel("gemini-2.5-flash", JSON_CONFIG);
+    const model = await getGeminiModel("gemini-3.5-flash-lite", JSON_CONFIG);
     const prompt = buildPrompt(ctx, "text", text);
 
     const result = await model.generateContent(prompt);

@@ -38,7 +38,7 @@ export async function saveGeminiApiKey(key: string): Promise<boolean> {
 }
 
 export async function getGeminiModel(
-  modelName = "gemini-2.5-flash",
+  modelName = "gemini-3.5-flash-lite",
   generationConfig?: GenerationConfig
 ) {
   const key = await getGeminiApiKey();
@@ -59,7 +59,7 @@ export async function testGeminiApiKey(overrideKey?: string): Promise<{ ok: bool
   }
   try {
     const genAI = new GoogleGenerativeAI(key);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
     const res = await model.generateContent("أجب بكلمة واحدة فقط: جاهز");
     const txt = (res?.response?.text?.() || "").trim();
     return {
