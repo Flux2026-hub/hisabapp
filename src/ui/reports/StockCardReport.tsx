@@ -240,7 +240,7 @@ export default function StockCardReport({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Pressable onPress={back} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>
           {selected ? "‹ العودة لقائمة الأصناف" : "‹ العودة إلى التقارير"}

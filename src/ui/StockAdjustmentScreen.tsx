@@ -241,7 +241,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
   const activeMeta = ADJ_TYPES.find((t) => t.key === adjType)!;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
@@ -391,7 +391,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
           <Text style={{ color: colors.textMuted, fontSize: 11 }}>▼</Text>
         </Pressable>
         {showAccountPicker && (
-          <ScrollView style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled>
+          <ScrollView keyboardShouldPersistTaps="handled" style={[styles.suggestBox, { backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled>
             {suggestedAccounts.map((acc) => (
               <Pressable
                 key={acc.code}

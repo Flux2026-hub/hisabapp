@@ -54,7 +54,7 @@ export default function PromoCarousel() {
 
   return (
     <View style={styles.container}>
-      <FlatList 
+      <FlatList keyboardShouldPersistTaps="handled" 
         ref={flatListRef} 
         data={images} 
         renderItem={renderItem} 

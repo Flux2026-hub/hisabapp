@@ -462,7 +462,7 @@ export default function CustomersReport({ onBack, initialCustomerId, targetNonce
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Pressable onPress={back} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>
           ‹ {selected ? "العودة إلى قائمة العملاء" : "العودة إلى التقارير"}

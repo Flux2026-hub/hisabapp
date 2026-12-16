@@ -254,7 +254,7 @@ export default function AccountsScreen({ onBack, isActive = true }: { onBack: ()
   const balanceColor = (bal: any) => { const n = Number(bal) || 0; return n > 0 ? colors.success : n < 0 ? colors.danger : colors.textMuted; };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
 
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>

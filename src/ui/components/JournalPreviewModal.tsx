@@ -143,7 +143,7 @@ export default function JournalPreviewModal({
         </View>
 
         {/* ورقة القيد */}
-        <ScrollView contentContainerStyle={styles.scrollBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollBody}>
           <View style={styles.paper}>
             <View style={styles.accentStrip}>
               <View style={styles.accentNavy} />

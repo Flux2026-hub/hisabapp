@@ -29,6 +29,7 @@ import {
 } from "../../utils/gemini";
 import { postVoucher } from "../../utils/accountingPostings";
 import { useTheme } from "../ThemeContext";
+import GradientButton from "./GradientButton";
 
 type Props = {
   visible: boolean;
@@ -473,7 +474,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.header}>
@@ -488,7 +489,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="always">
             {/* زر المايكروفون الرئيسي */}
             <View style={styles.micSection}>
               <Pressable
@@ -524,13 +525,14 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
             {/* إدخال نصي بديل للأماكن المزدحمة */}
             <View style={styles.textRow}>
-              <Pressable
+              <GradientButton
+                title="إرسال"
+                tone="orange"
+                icon="send"
+                compact
                 onPress={analyzeManualText}
                 disabled={isProcessing || !manualText.trim()}
-                style={[styles.sendBtn, { backgroundColor: colors.orange, opacity: !manualText.trim() || isProcessing ? 0.5 : 1 }]}
-              >
-                <MaterialCommunityIcons name="send" size={18} color="#FFFFFF" />
-              </Pressable>
+              />
               <TextInput
                 style={[styles.textInput, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]}
                 value={manualText}
@@ -628,24 +630,24 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
                 )}
 
                 <View style={styles.previewActions}>
-                  <Pressable
+                  <GradientButton
+                    title="اعتماد وترحيل"
+                    tone="blue"
+                    icon="check-circle-outline"
+                    compact
                     onPress={confirmAndSaveDraft}
+                    loading={isSaving}
                     disabled={isSaving}
-                    style={[styles.confirmBtn, { backgroundColor: "#059669", opacity: isSaving ? 0.6 : 1 }]}
-                  >
-                    {isSaving ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <Text style={styles.confirmBtnText}>اعتماد وترحيل</Text>
-                    )}
-                  </Pressable>
-                  <Pressable
+                    style={{ flex: 2 }}
+                  />
+                  <GradientButton
+                    title="إلغاء"
+                    tone="subtle"
+                    compact
                     onPress={resetState}
                     disabled={isSaving}
-                    style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
-                  >
-                    <Text style={{ fontWeight: "700", color: colors.text }}>إلغاء</Text>
-                  </Pressable>
+                    style={{ flex: 1 }}
+                  />
                 </View>
               </View>
             )}
@@ -663,7 +665,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, fontFamily: "IBMPlexSansArabic-Bold", textAlign: "right" },
   sub: { fontSize: 11.5, textAlign: "right", marginTop: 2 },
   closeBtn: { width: 34, height: 34, borderRadius: 17, justifyContent: "center", alignItems: "center" },
-  body: { paddingHorizontal: 16, paddingBottom: 12 },
+  body: { paddingHorizontal: 16, paddingBottom: 36 },
   micSection: { alignItems: "center", paddingVertical: 14 },
   micCircle: { width: 84, height: 84, borderRadius: 42, justifyContent: "center", alignItems: "center", elevation: 5, shadowColor: "#0B2545", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8 },
   micStatus: { fontSize: 12.5, fontWeight: "700", marginTop: 10, textAlign: "center" },

@@ -135,7 +135,7 @@ export default function VoucherPreviewModal({
         </View>
 
         {/* ورقة السند */}
-        <ScrollView contentContainerStyle={styles.scrollBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollBody}>
           <View style={styles.paper}>
             <View style={styles.accentStrip}>
               <View style={styles.accentNavy} />

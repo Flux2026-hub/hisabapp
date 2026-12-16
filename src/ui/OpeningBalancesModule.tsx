@@ -262,7 +262,7 @@ export default function OpeningBalancesModule({ onBack, isActive = true }: { onB
   }, [accounts]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         {onBack && (
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={onBack} style={styles.back}>
@@ -328,7 +328,7 @@ export default function OpeningBalancesModule({ onBack, isActive = true }: { onB
           textAlign="right"
         />
 
-        <ScrollView style={[styles.optionsBox, { borderColor: colors.border, backgroundColor: colors.surface }]} nestedScrollEnabled>
+        <ScrollView keyboardShouldPersistTaps="handled" style={[styles.optionsBox, { borderColor: colors.border, backgroundColor: colors.surface }]} nestedScrollEnabled>
           {options.length === 0 ? (
             <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد نتائج مطابقة.</Text>
           ) : (

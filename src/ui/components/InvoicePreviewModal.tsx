@@ -132,7 +132,7 @@ export default function InvoicePreviewModal({
         </View>
 
         {/* ورقة الفاتورة */}
-        <ScrollView contentContainerStyle={styles.scrollBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollBody}>
           <View style={styles.paper}>
             {/* شريط علوي زخرفي بلون الهوية */}
             <View style={styles.accentStrip}>

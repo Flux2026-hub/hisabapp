@@ -107,7 +107,7 @@ export default function ReportsIndex({
   if (key === "balanceSheet") return <BalanceSheetReport onBack={goMenu} />;
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContainer}>
       <Pressable onPress={onBack} style={styles.back}>
         <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى المحاسبة</Text>
       </Pressable>

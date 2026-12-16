@@ -555,7 +555,7 @@ export default function CashboxesReport({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Pressable onPress={back} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>
           ‹ {selected ? "العودة إلى قائمة الصناديق" : "العودة إلى التقارير"}

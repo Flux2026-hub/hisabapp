@@ -9,6 +9,7 @@ import {
   testGeminiApiKey,
 } from "../../utils/geminiKey";
 import { useTheme } from "../ThemeContext";
+import GradientButton from "./GradientButton";
 
 export default function TelegramSettings() {
   const { colors } = useTheme();
@@ -164,18 +165,38 @@ export default function TelegramSettings() {
         يُحفظ المفتاح مشفّراً على الهاتف فقط ولا يُصدَّر في ملفات النسخ الاحتياطي.
       </Text>
 
-      <TouchableOpacity style={[styles.saveButton, { backgroundColor: colors.navy }]} onPress={handleSave} disabled={isLoading}>
-        {isLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>حفظ الإعدادات</Text>}
-      </TouchableOpacity>
+      <GradientButton
+        title="حفظ الإعدادات"
+        tone="blue"
+        icon="content-save-check-outline"
+        onPress={handleSave}
+        loading={isLoading}
+        disabled={isLoading || isTestingGemini}
+        style={{ marginBottom: 10 }}
+      />
 
       <View style={styles.testRow}>
-        <TouchableOpacity style={[styles.testButton, { flex: 1, backgroundColor: colors.orange }]} onPress={handleTest} disabled={isLoading || isTestingGemini}>
-          {isLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.testBtnText}>تجربة تليجرام</Text>}
-        </TouchableOpacity>
+        <GradientButton
+          title="تجربة تليجرام"
+          tone="orange"
+          icon="send-check-outline"
+          compact
+          onPress={handleTest}
+          loading={isLoading}
+          disabled={isLoading || isTestingGemini}
+          style={{ flex: 1 }}
+        />
 
-        <TouchableOpacity style={[styles.testButton, { flex: 1, backgroundColor: colors.blue }]} onPress={handleTestGemini} disabled={isLoading || isTestingGemini}>
-          {isTestingGemini ? <ActivityIndicator color="#fff" /> : <Text style={styles.testBtnText}>اختبار مفتاح Gemini</Text>}
-        </TouchableOpacity>
+        <GradientButton
+          title="اختبار مفتاح Gemini"
+          tone="blue"
+          icon="key-variant"
+          compact
+          onPress={handleTestGemini}
+          loading={isTestingGemini}
+          disabled={isLoading || isTestingGemini}
+          style={{ flex: 1 }}
+        />
       </View>
     </View>
   );

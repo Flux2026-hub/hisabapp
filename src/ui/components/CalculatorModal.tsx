@@ -284,7 +284,7 @@ export default function CalculatorModal({ visible, onClose }: Props) {
 
           {/* سجل العمليات السابقة */}
           {history.length > 0 && (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.histRow}

@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Linking } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -36,6 +36,49 @@ const fmtHistDate = (ts: number): string => {
 
 const fmtHistMoney = (v: number): string =>
   (Number.isFinite(v) ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+
+const shareVoucherWhatsApp = async (voucher: any) => {
+  try {
+    const kindLabel = voucher?.voucher_type === "receipt" ? "سند قبض" : "سند صرف";
+    const no = voucher?.voucher_no || voucher?.id || "";
+    const amt = Number(voucher?.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cur = voucher?.currency_code || "YER";
+    const party = voucher?.party_name || "";
+    const desc = voucher?.description || "";
+    const dt = voucher?.created_at ? new Date(Number(voucher.created_at)).toLocaleDateString("ar-YE") : "";
+
+    let phone = "";
+    if (voucher?.party_type === "customer" && voucher?.party_id) {
+      const c: any = await sqlite.getFirstAsync("SELECT phone FROM customers WHERE id = ? LIMIT 1", [voucher.party_id]).catch(() => null);
+      if (c?.phone) phone = String(c.phone);
+    } else if (voucher?.party_type === "supplier" && voucher?.party_id) {
+      const sp: any = await sqlite.getFirstAsync("SELECT phone FROM suppliers WHERE id = ? LIMIT 1", [voucher.party_id]).catch(() => null);
+      if (sp?.phone) phone = String(sp.phone);
+    }
+
+    const lines = [
+      `*فلوكس - ${kindLabel}*`,
+      no ? `رقم السند: ${no}` : "",
+      dt ? `التاريخ: ${dt}` : "",
+      party ? `الطرف/الحساب: ${party}` : "",
+      `المبلغ: *${amt} ${cur}*`,
+      desc ? `البيان: ${desc}` : "",
+    ].filter(Boolean).join("\n");
+
+    let digits = phone.replace(/\D/g, "");
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (/^7\d{8}$/.test(digits)) digits = "967" + digits;
+
+    const url = digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(lines)}`
+      : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+
+    await Linking.openURL(url);
+  } catch (e: any) {
+    Alert.alert("تعذر فتح واتساب", String(e?.message || e));
+  }
+};
 
 export default function VouchersScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
@@ -356,7 +399,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
 
   const isReceipt = vType === "receipt";
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true} contentContainerStyle={styles.scrollContent}>
 
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>

@@ -171,7 +171,7 @@ export default function FiscalClosingScreen({ onBack, isActive = true }: { onBac
   const baseCode = preview?.baseCode || "YER";
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Pressable onPress={onBack} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
       </Pressable>

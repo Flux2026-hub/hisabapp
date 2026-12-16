@@ -462,7 +462,7 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Pressable onPress={back} style={styles.backWrap}>
         <Text style={[styles.back, { color: colors.blue }]}>
           ‹ {selected ? "العودة إلى قائمة الموردين" : "العودة إلى التقارير"}

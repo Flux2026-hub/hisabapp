@@ -135,7 +135,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
     ]);
   };
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -146,7 +146,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
         <Text style={[styles.screenTitle, { color: colors.text }]}>إدارة المخزون والأصناف</Text>
         <Text style={[styles.hint, { color: colors.textMuted }]}>أضف المواد الخام والعبوات والمنتجات النهائية. يتم تحديث المخزون تلقائياً عند إجراء فواتير البيع والشراء.</Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
           {ITEM_TYPES.map((t) => {
             const active = activeTab === t.key;
             return (
