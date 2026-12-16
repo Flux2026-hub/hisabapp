@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import { deleteCurrency } from "../sync/accounting";
@@ -141,9 +142,13 @@ export default function CurrenciesScreen({ onBack }: { onBack: () => void }) {
             rows.map((r) => (
               <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.rowActions}>
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => edit(r)} style={[styles.editBtn, { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" }]}><Text style={styles.editText}>✏️</Text></Pressable>
+                  <Pressable android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }} accessibilityLabel="تعديل" onPress={() => edit(r)} style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}>
+                    <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
+                  </Pressable>
                   {!r.is_base && (
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={() => remove(r)} style={[styles.delBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#fee2e2" }]}><Text style={styles.delText}>🗑️</Text></Pressable>
+                    <Pressable android_ripple={{ color: "rgba(239,68,68,0.16)", borderless: true }} accessibilityLabel="حذف" onPress={() => remove(r)} style={({ pressed }) => [styles.delBtn, pressed && { opacity: 0.5 }]}>
+                      <MaterialCommunityIcons name="trash-can-outline" size={19} color={colors.isDark ? "#F87171" : "#E57373"} />
+                    </Pressable>
                   )}
                 </View>
                 <View style={styles.rowInfo}>
@@ -180,11 +185,9 @@ const styles = StyleSheet.create({
   rowName: { fontWeight: "700", fontSize: 14, textAlign: "right", width: "100%" },
   rowBase: { fontSize: 12, marginTop: 4, textAlign: "right", fontWeight: "700" },
   rowRate: { fontSize: 12, marginTop: 4, textAlign: "right", fontWeight: "600" },
-  rowActions: { flexDirection: "row", gap: 6, alignItems: "center" },
-  editBtn: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 8, minWidth: 36, alignItems: "center" },
-  editText: { fontSize: 12 },
-  delBtn: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 8, minWidth: 36, alignItems: "center" },
-  delText: { fontSize: 12 },
+  rowActions: { flexDirection: "row", gap: 2, alignItems: "center" },
+  editBtn: { padding: 8, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
+  delBtn: { padding: 8, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
   buttons: { flexDirection: "row-reverse", gap: 8, marginTop: 16 },
   primary: { padding: 14, borderRadius: 10, flex: 1 },
   primaryText: { color: "#fff", fontWeight: "700", textAlign: "center" },

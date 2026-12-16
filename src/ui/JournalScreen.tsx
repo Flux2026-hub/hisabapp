@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
 import BrandBanner from "./components/BrandBanner";
@@ -1316,48 +1317,48 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
                     </Text>
                   </Pressable>
 
-                  <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
+                  <View style={[styles.histActionsBar, { borderTopColor: colors.isDark ? "rgba(148,163,184,0.16)" : "#EEF2F7" }]}>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="استعراض القيد"
                       onPress={() => printEntry(h, "preview")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>👁️</Text>
+                      <MaterialCommunityIcons name="eye-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="مشاركة PDF"
                       onPress={() => printEntry(h, "pdf")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>📄</Text>
+                      <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="طباعة"
                       onPress={() => printEntry(h, "print")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>🖨️</Text>
+                      <MaterialCommunityIcons name="printer-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     {!isAuto ? (
                       <>
                         <Pressable
-                          android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                          android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                           accessibilityLabel="تعديل"
                           onPress={() => editEntry(h)}
-                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                          style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                         >
-                          <Text style={styles.actIcon}>✏️</Text>
+                          <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                         </Pressable>
                         <Pressable
-                          android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                          android_ripple={{ color: "rgba(239,68,68,0.16)", borderless: true }}
                           accessibilityLabel="حذف"
                           onPress={() => deleteEntry(h.id)}
-                          style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                          style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                         >
-                          <Text style={styles.actIcon}>🗑️</Text>
+                          <MaterialCommunityIcons name="trash-can-outline" size={19} color={colors.isDark ? "#F87171" : "#E57373"} />
                         </Pressable>
                       </>
                     ) : null}
@@ -1449,8 +1450,8 @@ const styles = StyleSheet.create({
   srcBadgeText: { fontSize: 10, fontWeight: "800" },
   histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
   histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
-  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
-  actBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  actIcon: { fontSize: 16 },
+  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 2, marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  actBtn: { flex: 1, paddingVertical: 6, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
+  actBtnPressed: { opacity: 0.5 },
   actBtnText: { fontSize: 12, fontWeight: "800" },
 });

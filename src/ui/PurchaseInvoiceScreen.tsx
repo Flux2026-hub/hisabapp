@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import PurchaseReturnScreen from "./PurchaseReturnScreen";
@@ -613,26 +614,28 @@ export default function PurchaseInv({ onBack }: { onBack: () => void }) {
             <Text style={styles.primaryText}>{saving ? "جارٍ الحفظ..." : (editingId ? "تحديث الفاتورة" : "حفظ الفاتورة")}</Text>
           </Pressable>
           <Pressable
-            android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-            style={{ borderWidth: 1, borderColor: colors.blue, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center" }}
+            android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+            accessibilityLabel="استعراض الفاتورة"
+            style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center", alignItems: "center" }}
             onPress={() => {
               const data = buildCurrentInvoiceData(editingNo || "مسودة");
               if (!data) return Alert.alert("تنبيه", "أكمل بيانات الفاتورة أولاً");
               setPreviewInvoice(data);
             }}
           >
-            <Text style={{ color: colors.blue, fontWeight: "700", fontSize: 18 }}>👁️</Text>
+            <MaterialCommunityIcons name="eye-outline" size={20} color={colors.blue} />
           </Pressable>
           <Pressable
-            android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-            style={{ borderWidth: 1, borderColor: colors.blue, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center" }}
+            android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+            accessibilityLabel="طباعة الفاتورة"
+            style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center", alignItems: "center" }}
             onPress={() => {
               const data = buildCurrentInvoiceData(editingNo || "مسودة");
               if (!data) return Alert.alert("تنبيه", "أكمل بيانات الفاتورة أولاً");
               chooseInvoiceTemplate(data, "print", `فاتورة-شراء-${data.invoiceNo}.pdf`);
             }}
           >
-            <Text style={{ color: colors.blue, fontWeight: "700", fontSize: 18 }}>🖨️</Text>
+            <MaterialCommunityIcons name="printer-outline" size={20} color={colors.blue} />
           </Pressable>
         </View>
 
@@ -699,54 +702,54 @@ export default function PurchaseInv({ onBack }: { onBack: () => void }) {
                     <Text style={[styles.histAmount, { color: colors.blue }]}>{fmtHistMoney(Number(h.total) || 0)} {h.currency_code || "YER"}</Text>
                   </Pressable>
 
-                  <View style={[styles.histActionsBar, { borderTopColor: colors.border }]}>
+                  <View style={[styles.histActionsBar, { borderTopColor: colors.isDark ? "rgba(148,163,184,0.16)" : "#EEF2F7" }]}>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="استعراض الفاتورة"
                       onPress={() => printInvoiceById(h.id, "preview")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>👁️</Text>
+                      <MaterialCommunityIcons name="eye-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="مشاركة PDF"
                       onPress={() => printInvoiceById(h.id, "share")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>📄</Text>
+                      <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="طباعة"
                       onPress={() => printInvoiceById(h.id, "print")}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>🖨️</Text>
+                      <MaterialCommunityIcons name="printer-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="مرتجع"
                       onPress={() => setReturnInvoiceId(h.id)}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>↩️</Text>
+                      <MaterialCommunityIcons name="undo-variant" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="تعديل"
                       onPress={() => editInvoice(h.id)}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>✏️</Text>
+                      <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
-                      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                      android_ripple={{ color: "rgba(239,68,68,0.16)", borderless: true }}
                       accessibilityLabel="حذف"
                       onPress={() => confirmDelete(h.id, h.invoice_no)}
-                      style={[styles.actBtn, { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEE2E2" }]}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <Text style={styles.actIcon}>🗑️</Text>
+                      <MaterialCommunityIcons name="trash-can-outline" size={19} color={colors.isDark ? "#F87171" : "#E57373"} />
                     </Pressable>
                   </View>
                 </View>
@@ -883,9 +886,9 @@ const styles = StyleSheet.create({
   srcBadgeText: { fontSize: 10, fontWeight: "800" },
   histMeta: { fontSize: 11, marginTop: 4, textAlign: "right" },
   histAmount: { fontWeight: "800", fontSize: 14, textAlign: "left" },
-  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 6, marginTop: 10, paddingTop: 8, borderTopWidth: 1 },
-  actBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  actIcon: { fontSize: 16 },
+  histActionsBar: { flexDirection: "row-reverse", alignItems: "center", gap: 2, marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  actBtn: { flex: 1, paddingVertical: 6, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
+  actBtnPressed: { opacity: 0.5 },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 20 },
   modalContent: { width: "100%", borderRadius: 16, padding: 20, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 5 },
   modalTitle: { fontSize: 20, fontFamily: "CodecBold", textAlign: "center", marginBottom: 15 },

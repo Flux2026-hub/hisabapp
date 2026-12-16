@@ -414,9 +414,9 @@ export default function GlobalSearchModal({ visible, onClose, onNavigate }: Prop
                               id: item.id,
                             });
                           }}
-                          style={[styles.editMini, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}
+                          style={({ pressed }) => [styles.editMini, { backgroundColor: "transparent" }, pressed && { opacity: 0.5 }]}
                         >
-                          <Text style={{ fontSize: 12 }}>✏️</Text>
+                          <MaterialCommunityIcons name="pencil-outline" size={17} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                         </Pressable>
                       )}
                       <View style={[styles.badge, { backgroundColor: colors.isDark ? "#1E293B" : "#F2F5F8" }]}>
