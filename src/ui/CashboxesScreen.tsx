@@ -1,5 +1,7 @@
+import { printCashboxStatement } from "../utils/quickStatement";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
 import { createCashbox, deleteCashbox, listCashboxes, updateCashbox } from "../sync/accounting";
@@ -153,7 +155,7 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
   const getParentName = (pid: string) => rows.find(r => r.id === pid)?.name || "";
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContainer}>
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
@@ -183,7 +185,7 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا نتائج</Text>
             ) : (
               filteredRows.slice(0, 8).map((r) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={r.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { edit(r); setSearch(""); setSearchFocus(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={r.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { edit(r); setSearch(""); setSearchFocus(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{r.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{r.code}</Text>
                 </Pressable>
@@ -209,14 +211,14 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
 
         {/* ربط الصندوق بالحساب */}
         <Text style={[styles.label, { color: colors.textMuted }]}>حساب الصندوق في الدليل المحاسبي</Text>
-        <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={accountLabel} onChangeText={(t) => { setAccountLabel(t); setShowAccountPicker(true); }} onFocus={() => setShowAccountPicker(true)} onBlur={() => setTimeout(() => setShowAccountPicker(false), 200)} placeholder="ابحث عن الحساب..." placeholderTextColor={colors.textMuted} textAlign="right" />
+        <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={accountLabel} onChangeText={(t) => { setAccountLabel(t); setShowAccountPicker(true); }} onFocus={() => setShowAccountPicker(true)} onBlur={() => setTimeout(() => setShowAccountPicker(false), 300)} placeholder="ابحث عن الحساب..." placeholderTextColor={colors.textMuted} textAlign="right" />
         {showAccountPicker && (
           <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
             {filteredAccounts.length === 0 ? (
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد حسابات مطابقة</Text>
             ) : (
               filteredAccounts.map((a) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={a.code} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setAccountCode(a.code); setAccountLabel(a.name); setShowAccountPicker(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={a.code} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setAccountCode(a.code); setAccountLabel(a.name); setShowAccountPicker(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{a.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{a.code}</Text>
                 </Pressable>
@@ -238,7 +240,7 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
                   <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد صناديق مناسبة كآباء</Text>
                 ) : (
                   possibleParents.map((p) => (
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={p.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setParentId(p.id); setParentLabel(p.name); setShowParentPicker(false); }}>
+                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={p.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setParentId(p.id); setParentLabel(p.name); setShowParentPicker(false); }}>
                       <Text style={[styles.suggestName, { color: colors.text }]}>{p.name}</Text>
                       <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{p.code}</Text>
                     </Pressable>
@@ -279,6 +281,22 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
               return (
                 <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.rowActions}>
+                    <Pressable
+                      android_ripple={{ color: "rgba(37,99,235,0.16)", borderless: true }}
+                      accessibilityLabel="طباعة كشف الصندوق"
+                      onPress={() =>
+                        void printCashboxStatement({
+                          id: String(r.id),
+                          name: String(r.name || ""),
+                          code: r.code,
+                          currencyCode: r.currencyCode || r.currency_code || "YER",
+                          balance: Number(r.balance || 0),
+                        })
+                      }
+                      style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}
+                    >
+                      <MaterialCommunityIcons name="printer-outline" size={19} color={colors.isDark ? "#60A5FA" : "#1E40AF"} />
+                    </Pressable>
                     <Pressable android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }} accessibilityLabel="تعديل" onPress={() => edit(r)} style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}>
                       <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
@@ -308,7 +326,7 @@ export default function CashboxesScreen({ onBack, isActive = true }: { onBack: (
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
   screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

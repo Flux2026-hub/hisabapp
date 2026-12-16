@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "../components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import SalesReport from "./SalesReport";
 import PurchaseReport from "./PurchaseReport";

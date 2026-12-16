@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Image, StyleSheet, Animated, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, Image, StyleSheet, Animated, Alert } from "react-native";
+import { TouchableOpacity } from "./AutoGradient";
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';

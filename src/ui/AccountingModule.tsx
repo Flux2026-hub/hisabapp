@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
-} from "react-native";
+import { Alert, BackHandler, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ReportsIndex, { ReportKey } from "./reports";
 import CustomersScreen from "./CustomersScreen";

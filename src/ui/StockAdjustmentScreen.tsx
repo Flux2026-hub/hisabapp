@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
@@ -241,7 +242,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
   const activeMeta = ADJ_TYPES.find((t) => t.key === adjType)!;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
@@ -303,7 +304,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
             if (selectedItem && txt !== selectedItem.name) setSelectedItem(null);
           }}
           onFocus={() => setShowItemPicker(true)}
-          onBlur={() => setTimeout(() => setShowItemPicker(false), 200)}
+          onBlur={() => setTimeout(() => setShowItemPicker(false), 300)}
           placeholder="ابحث بالاسم أو الرمز..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
@@ -317,7 +318,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
                 <Pressable
                   key={it.id}
                   style={[styles.suggestItem, { borderBottomColor: colors.border }]}
-                  onPressIn={() => {
+                  onPress={() => {
                     setSelectedItem(it);
                     setItemSearch(it.name);
                     setShowItemPicker(false);
@@ -468,7 +469,7 @@ export default function StockAdjustmentScreen({ onBack, isActive = true }: { onB
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
+  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 6 },
   backText: { fontWeight: "700" },
   screenTitle: { fontSize: 21, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

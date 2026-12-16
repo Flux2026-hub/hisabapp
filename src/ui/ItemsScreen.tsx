@@ -1,5 +1,7 @@
+import { printItemStockStatement } from "../utils/quickStatement";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
@@ -135,7 +137,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
     ]);
   };
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -166,7 +168,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا نتائج</Text>
             ) : (
               filteredRows.slice(0, 8).map((r) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={r.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { edit(r); setSearch(""); setSearchFocus(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={r.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { edit(r); setSearch(""); setSearchFocus(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{r.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{r.sku}</Text>
                 </Pressable>
@@ -199,7 +201,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
         {showUnitPicker && (
           <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
             {UNITS.map((u) => (
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={u} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setUnit(u); setShowUnitPicker(false); }}>
+              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={u} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setUnit(u); setShowUnitPicker(false); }}>
                 <Text style={[styles.suggestName, { color: colors.text }]}>{u}</Text>
               </Pressable>
             ))}
@@ -247,6 +249,22 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
             filteredRows.map((r) => (
               <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.rowActions}>
+                  <Pressable
+                    android_ripple={{ color: "rgba(37,99,235,0.16)", borderless: true }}
+                    accessibilityLabel="طباعة حركة الصنف"
+                    onPress={() =>
+                      void printItemStockStatement({
+                        id: String(r.id),
+                        name: String(r.name || ""),
+                        sku: r.sku,
+                        unit: r.unit,
+                        stockQuantity: Number(r.stockQuantity ?? r.stock_quantity ?? 0),
+                      })
+                    }
+                    style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}
+                  >
+                    <MaterialCommunityIcons name="printer-outline" size={19} color={colors.isDark ? "#60A5FA" : "#1E40AF"} />
+                  </Pressable>
                   <Pressable android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }} accessibilityLabel="تعديل" onPress={() => edit(r)} style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}>
                     <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                   </Pressable>
@@ -274,7 +292,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
   );
 }
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
   screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

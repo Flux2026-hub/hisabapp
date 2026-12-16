@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import { useTheme } from "./ThemeContext"; // 🚀 استدعاء مركز الألوان
@@ -132,7 +133,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
   const totalComponents = lines.length;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -150,7 +151,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
           value={finishedSearch}
           onChangeText={(text) => { setFinishedSearch(text); setShowFinishedPicker(true); if (selectedFinished && text !== selectedFinished.name) setSelectedFinished(null); }}
           onFocus={() => setShowFinishedPicker(true)}
-          onBlur={() => setTimeout(() => setShowFinishedPicker(false), 200)}
+          onBlur={() => setTimeout(() => setShowFinishedPicker(false), 300)}
           placeholder="ابحث أو اكتب اسم المنتج..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
@@ -162,7 +163,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد منتجات نهائية مطابقة</Text>
             ) : (
               filteredFinished.map((it) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setSelectedFinished(it); setFinishedSearch(it.name); setShowFinishedPicker(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setSelectedFinished(it); setFinishedSearch(it.name); setShowFinishedPicker(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{it.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{it.sku} · {it.unit}</Text>
                 </Pressable>
@@ -220,7 +221,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
               value={componentSearch}
               onChangeText={(text) => { setComponentSearch(text); setShowComponentPicker(true); if (newComponent && text !== newComponent.name) setNewComponent(null); }}
               onFocus={() => setShowComponentPicker(true)}
-              onBlur={() => setTimeout(() => setShowComponentPicker(false), 200)}
+              onBlur={() => setTimeout(() => setShowComponentPicker(false), 300)}
               placeholder="ابحث أو اكتب اسم المكوّن..."
               placeholderTextColor={colors.textMuted}
               textAlign="right"
@@ -232,7 +233,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
                   <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد مواد أو عبوات مطابقة</Text>
                 ) : (
                   filteredComponents.map((it) => (
-                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setNewComponent(it); setComponentSearch(it.name); setNewUnit(it.unit); setUnitSearch(it.unit); setShowComponentPicker(false); }}>
+                    <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setNewComponent(it); setComponentSearch(it.name); setNewUnit(it.unit); setUnitSearch(it.unit); setShowComponentPicker(false); }}>
                       <Text style={[styles.suggestName, { color: colors.text }]}>{it.name}</Text>
                       <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{it.sku} · {it.unit}</Text>
                     </Pressable>
@@ -250,7 +251,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
               value={unitSearch}
               onChangeText={(text) => { setUnitSearch(text); setNewUnit(text); setShowUnitPicker(true); }}
               onFocus={() => setShowUnitPicker(true)}
-              onBlur={() => setTimeout(() => setShowUnitPicker(false), 200)}
+              onBlur={() => setTimeout(() => setShowUnitPicker(false), 300)}
               placeholder="اختر الوحدة..."
               placeholderTextColor={colors.textMuted}
               textAlign="right"
@@ -258,7 +259,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
             {showUnitPicker && (
               <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
                 {filteredUnits.map((u) => (
-                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={u} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setNewUnit(u); setUnitSearch(u); setShowUnitPicker(false); }}>
+                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={u} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setNewUnit(u); setUnitSearch(u); setShowUnitPicker(false); }}>
                     <Text style={[styles.suggestName, { color: colors.text }]}>{u}</Text>
                   </Pressable>
                 ))}
@@ -278,7 +279,7 @@ export default function ProductRecipeScreen({ onBack, isActive = true }: { onBac
   );
 }
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
   screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

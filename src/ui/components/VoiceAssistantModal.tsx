@@ -1,17 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   AudioModule,
@@ -472,7 +461,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
+      <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80}
         style={styles.overlay}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >

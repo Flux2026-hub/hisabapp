@@ -1,15 +1,6 @@
 import React, { useState, useEffect } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { sqlite } from "../../db/local";
 import { useTheme } from "../ThemeContext";

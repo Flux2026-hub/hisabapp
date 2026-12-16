@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -459,7 +460,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
   const symbol = currency?.symbol || currency?.code || "";
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
 
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -485,7 +486,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
             if (customer && text !== customer.name) setCustomer(null);
           }}
           onFocus={() => setShowCustomerPicker(true)}
-          onBlur={() => setTimeout(() => setShowCustomerPicker(false), 200)}
+          onBlur={() => setTimeout(() => setShowCustomerPicker(false), 300)}
           placeholder="ابحث أو اكتب اسم العميل..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
@@ -829,7 +830,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, marginBottom: 8, alignSelf: "flex-start" },
   backText: { fontWeight: "700", textAlign: "left" },
   screenTitle: { fontSize: 22, marginBottom: 12, alignSelf: "flex-start", textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

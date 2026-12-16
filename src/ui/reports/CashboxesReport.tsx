@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "../components/AutoGradient";
 import { sqlite } from "../../db/local";
 import ReportHeader from "./components/ReportHeader";
 import ReportSummary from "./components/ReportSummary";

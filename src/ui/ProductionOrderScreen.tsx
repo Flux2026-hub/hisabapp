@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import { postProductionOrder } from "../utils/accountingPostings";
@@ -197,7 +198,7 @@ export default function ProductionOrderScreen({ onBack, isActive = true }: { onB
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -219,7 +220,7 @@ export default function ProductionOrderScreen({ onBack, isActive = true }: { onB
             if (selectedFinished && text !== selectedFinished.name) setSelectedFinished(null);
           }}
           onFocus={() => setShowPicker(true)}
-          onBlur={() => setTimeout(() => setShowPicker(false), 200)}
+          onBlur={() => setTimeout(() => setShowPicker(false), 300)}
           placeholder="ابحث أو اكتب اسم المنتج..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
@@ -230,7 +231,7 @@ export default function ProductionOrderScreen({ onBack, isActive = true }: { onB
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد منتجات مطابقة</Text>
             ) : (
               filteredFinished.map((it) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setSelectedFinished(it); setSearchFinished(it.name); setShowPicker(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={it.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setSelectedFinished(it); setSearchFinished(it.name); setShowPicker(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{it.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{it.sku} · متوفر: {Number(it.stockQuantity || 0).toFixed(0)} {it.unit}</Text>
                 </Pressable>
@@ -304,7 +305,7 @@ export default function ProductionOrderScreen({ onBack, isActive = true }: { onB
   );
 }
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
   screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

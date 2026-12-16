@@ -1,13 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import {
-  Animated,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Animated, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "../ThemeContext";
 

@@ -1,6 +1,7 @@
 import TelegramSettings from '../src/ui/components/TelegramSettings';
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { BackHandler, Image, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable } from "../src/ui/components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import AccountingModule, { AccountingMode } from "../src/ui/AccountingModule";

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
-import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert } from "react-native";
+import { View, Text, TextInput, ScrollView, StyleSheet, Alert } from "react-native";
+import { Pressable } from "./AutoGradient";
 import { useTheme } from "../ThemeContext";
 
 type Item = any;

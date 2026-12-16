@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "../components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { sqlite } from "../../db/local";
 import { computeAllPartyCurrencyBalances } from "../../utils/partyBalances";

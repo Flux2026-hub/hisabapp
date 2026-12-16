@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { sqlite } from "../db/local";
 import { postSalesReturn } from "../utils/accountingPostings";
 import { useTheme } from "./ThemeContext";
@@ -159,7 +160,7 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
   const invCurrency = String(invoice.currency_code || "YER").toUpperCase();
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة لسجل المبيعات</Text>
@@ -302,7 +303,7 @@ export default function SalesReturnScreen({ invoiceId, onBack }: { invoiceId: st
 
 const styles = StyleSheet.create({
   loadingWrap: { flex: 1, justifyContent: "center", alignItems: "center", padding: 30 },
-  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
+  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 190 },
   back: { paddingVertical: 10, marginBottom: 6, alignSelf: "flex-end" },
   backText: { fontWeight: "700", textAlign: "right", fontSize: 14 },
   card: { borderRadius: 16, padding: 16, borderWidth: 1 },

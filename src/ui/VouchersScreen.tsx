@@ -1,5 +1,7 @@
+import { sendVoucherViaWhatsApp } from "../utils/quickStatement";
 import { useEffect, useState, useMemo } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Linking } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, Linking } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
 import { sqlite } from "../db/local";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -399,7 +401,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
 
   const isReceipt = vType === "receipt";
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true} contentContainerStyle={styles.scrollContent}>
 
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -442,7 +444,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
                 if (partyRecord && text !== partyRecord.name) setPartyRecord(null);
               }}
               onFocus={() => setShowParty(true)}
-              onBlur={() => setTimeout(() => setShowParty(false), 200)}
+              onBlur={() => setTimeout(() => setShowParty(false), 300)}
               placeholder="ابحث أو اكتب الاسم..."
               placeholderTextColor={colors.textMuted}
               textAlign="right"
@@ -456,7 +458,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
                     const bal = Number(p.balance || 0);
                     const sarEq = bal / sarRate;
                     return (
-                      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={p.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setPartyRecord(p); setPartySearch(p.name); setShowParty(false); }}>
+                      <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={p.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setPartyRecord(p); setPartySearch(p.name); setShowParty(false); }}>
                         <Text style={[styles.suggestName, { color: colors.text }]}>{p.name}</Text>
                         <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{p.code} · الرصيد: {bal.toFixed(2)} YER (≈ {sarEq.toFixed(2)} SAR)</Text>
                       </Pressable>
@@ -478,7 +480,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
             if (cashbox && text !== cashbox.name) setCashbox(null);
           }}
           onFocus={() => setShowCashbox(true)}
-          onBlur={() => setTimeout(() => setShowCashbox(false), 200)}
+          onBlur={() => setTimeout(() => setShowCashbox(false), 300)}
           placeholder="ابحث أو اكتب اسم الصندوق..."
           placeholderTextColor={colors.textMuted}
           textAlign="right"
@@ -489,7 +491,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
               <Text style={[styles.suggestEmpty, { color: colors.textMuted }]}>لا توجد صناديق تحليلية مطابقة</Text>
             ) : (
               filteredCashboxes.map((c) => (
-                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setCashbox(c); setCashboxSearch(c.name); setShowCashbox(false); }}>
+                <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setCashbox(c); setCashboxSearch(c.name); setShowCashbox(false); }}>
                   <Text style={[styles.suggestName, { color: colors.text }]}>{c.name}</Text>
                   <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{c.code} · الرصيد: {Number(c.balance || 0).toFixed(2)}</Text>
                 </Pressable>
@@ -506,7 +508,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
         {showCurrency && (
           <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
             {currencies.map((c) => (
-              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPressIn={() => { setCurrency(c); setShowCurrency(false); }}>
+              <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setCurrency(c); setShowCurrency(false); }}>
                 <Text style={[styles.suggestName, { color: colors.text }]}>{c.name} ({c.symbol})</Text>
                 <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{c.code} {c.isBase ? " · أساسية" : " · 1 = " + Number(c.exchangeRate).toFixed(2) + " YER"}</Text>
               </Pressable>
@@ -679,7 +681,16 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
                     >
                       <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
-                    <Pressable
+                    
+                <Pressable
+                  android_ripple={{ color: "rgba(22,163,74,0.16)", borderless: true }}
+                  accessibilityLabel="إرسال السند عبر واتساب"
+                  onPress={() => void sendVoucherViaWhatsApp(h)}
+                  style={({ pressed }) => [{ padding: 8, borderRadius: 8, alignItems: "center", justifyContent: "center" }, pressed && { opacity: 0.5 }]}
+                >
+                  <MaterialCommunityIcons name="whatsapp" size={19} color={colors.isDark ? "#4ADE80" : "#16A34A"} />
+                </Pressable>
+                <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="طباعة"
                       onPress={() => printVoucher(h, "print")}
@@ -734,7 +745,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
 }
 
 const styles = StyleSheet.create({
-  scrollContent: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
+  scrollContent: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 190 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 4 },
   backText: { textAlign: "left", fontWeight: "800", fontSize: 13 },
   screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { sqlite } from "../db/local";
@@ -761,7 +752,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.08)" }} style={styles.back} onPress={onBack}>
           <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
@@ -810,7 +801,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                 setShowCurrency(true);
               }}
               onFocus={() => setShowCurrency(true)}
-              onBlur={() => setTimeout(() => setShowCurrency(false), 200)}
+              onBlur={() => setTimeout(() => setShowCurrency(false), 300)}
               placeholder={currency ? `${currency.code}` : "اختر"}
               placeholderTextColor={colors.textMuted}
               textAlign="right"
@@ -825,7 +816,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                   <Pressable
                     key={c.id}
                     style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                    onPressIn={() => {
+                    onPress={() => {
                       setCurrency(c);
                       setCurrencySearch(c.code);
                       setExchangeRate(c.isBase ? "1" : String(c.effectiveRate || 1));
@@ -973,7 +964,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                   if (pickAccount && text !== pickAccount.name) setPickAccount(null);
                 }}
                 onFocus={() => setShowAccount(true)}
-                onBlur={() => setTimeout(() => setShowAccount(false), 200)}
+                onBlur={() => setTimeout(() => setShowAccount(false), 300)}
                 placeholder="ابحث برمز أو اسم الحساب..."
                 placeholderTextColor={colors.textMuted}
                 textAlign="right"
@@ -988,7 +979,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                     <Pressable
                       key={a.id}
                       style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                      onPressIn={() => {
+                      onPress={() => {
                         setPickAccount(a);
                         setAccountSearch(a.name);
                         setShowAccount(false);
@@ -1012,7 +1003,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                   if (pickParty && text !== pickParty.name) setPickParty(null);
                 }}
                 onFocus={() => setShowPartyPicker(true)}
-                onBlur={() => setTimeout(() => setShowPartyPicker(false), 200)}
+                onBlur={() => setTimeout(() => setShowPartyPicker(false), 300)}
                 placeholder={`ابحث عن ${
                   pickPartyType === "cashbox" ? "الصندوق" : pickPartyType === "customer" ? "العميل" : "المورد"
                 }...`}
@@ -1029,7 +1020,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                     <Pressable
                       key={p.id}
                       style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                      onPressIn={() => {
+                      onPress={() => {
                         if (pickPartyType === "cashbox") {
                           selectCashbox(p);
                         } else {
@@ -1071,7 +1062,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
               if (lineCurrency && text !== `${lineCurrency.name} (${lineCurrency.code})`) setLineCurrency(null);
             }}
             onFocus={() => setShowLineCurrency(true)}
-            onBlur={() => setTimeout(() => setShowLineCurrency(false), 200)}
+            onBlur={() => setTimeout(() => setShowLineCurrency(false), 300)}
             placeholder={`نفس عملة القيد (${currency?.code || baseCode})`}
             placeholderTextColor={colors.textMuted}
             textAlign="right"
@@ -1084,7 +1075,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
             >
               <Pressable
                 style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                onPressIn={() => {
+                onPress={() => {
                   setLineCurrency(null);
                   setLineCurrencySearch("");
                   setLineExchangeRate("1");
@@ -1099,7 +1090,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                 <Pressable
                   key={c.id}
                   style={[styles.suggestItem, { borderBottomColor: colors.bg }]}
-                  onPressIn={() => {
+                  onPress={() => {
                     setLineCurrency(c);
                     setLineCurrencySearch(`${c.name} (${c.code})`);
                     setLineExchangeRate(c.isBase ? "1" : String(c.effectiveRate || 1));
@@ -1402,7 +1393,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 14, paddingBottom: 44 },
+  scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 14, paddingBottom: 190 },
   back: { alignSelf: "flex-end", paddingVertical: 8, marginBottom: 4 },
   backText: { fontWeight: "700", fontSize: 13, textAlign: "right" },
   screenTitle: { fontSize: 21, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

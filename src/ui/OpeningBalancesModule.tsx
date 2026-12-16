@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
@@ -262,7 +263,7 @@ export default function OpeningBalancesModule({ onBack, isActive = true }: { onB
   }, [accounts]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         {onBack && (
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={onBack} style={styles.back}>
@@ -505,7 +506,7 @@ export default function OpeningBalancesModule({ onBack, isActive = true }: { onB
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
+  scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 190 },
   back: { paddingVertical: 8, marginBottom: 6, alignSelf: "flex-start" },
   backText: { textAlign: "left", fontWeight: "700" },
   title: { fontSize: 21, marginBottom: 6, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

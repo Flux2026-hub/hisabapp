@@ -1,17 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
@@ -274,7 +263,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true}>
         {onBack && (
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
@@ -517,7 +506,7 @@ function SwitchRow({ colors, label, value, onChange }: any) {
 const styles = StyleSheet.create({
   loadingWrap: { flex: 1, justifyContent: "center", alignItems: "center", padding: 40 },
   loadingText: { fontSize: 14 },
-  scrollContent: { paddingBottom: 40, paddingHorizontal: 8 },
+  scrollContent: { paddingBottom: 190, paddingHorizontal: 8 },
   back: { alignSelf: "flex-end", paddingVertical: 10 },
   backText: { fontWeight: "800", textAlign: "right", fontSize: 13 },
   screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },

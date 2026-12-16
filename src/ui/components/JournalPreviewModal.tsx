@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from "react";
-import {
-  Image,
-  Modal,
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Image, Modal, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "./AutoGradient";
 import { AppSettings, DEFAULT_SETTINGS, getSettings } from "../../utils/getSettings";
 import { getLogoBase64 } from "../../utils/logoBase64";
 

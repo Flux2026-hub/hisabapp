@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator, Pressable } from "react-native";
+import { View, Text, TextInput, Alert, StyleSheet, ActivityIndicator } from "react-native";
+import { TouchableOpacity, Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { saveTelegramSettings, getTelegramSettings, sendTelegramMessage } from "../../utils/telegram";
 import {
