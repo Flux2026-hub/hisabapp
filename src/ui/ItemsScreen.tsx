@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import BrandBanner from "./components/BrandBanner";
@@ -21,7 +21,7 @@ const UNITS = ["حبة", "كرتون", "كيلو", "لتر", "متر", "طن", "
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export default function ItemsScreen({ onBack, initialItemId, targetNonce }: { onBack: () => void; initialItemId?: string | null; targetNonce?: number }) {
+export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActive = true }: { onBack: () => void; initialItemId?: string | null; targetNonce?: number; isActive?: boolean }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const [rows, setRows] = useState<Row[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -44,11 +44,17 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce }: { on
     } catch (e) { Alert.alert("تعذر تحميل الأصناف", String(e)); }
   };
 
-  useEffect(() => { void load(); }, []);
+  const lastAppliedNonceRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => { if (isActive) void load(); }, [isActive]);
   useEffect(() => {
     if (!initialItemId || rows.length === 0) return;
+    if (targetNonce !== undefined && lastAppliedNonceRef.current === targetNonce) return;
     const found = rows.find((r) => String(r.id) === String(initialItemId));
-    if (found) edit(found);
+    if (found) {
+      lastAppliedNonceRef.current = targetNonce;
+      edit(found);
+    }
   }, [initialItemId, targetNonce, rows.length]);
 
   const tabRows = useMemo(() => rows.filter((r) => r.item_type === activeTab), [rows, activeTab]);
@@ -251,7 +257,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   tabs: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 10 },
   tab: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },

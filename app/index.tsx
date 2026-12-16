@@ -61,6 +61,8 @@ export default function HomeScreen() {
   const [route, setRoute] = useState<AppRoute>(HOME_ROUTE);
   const [navStack, setNavStack] = useState<AppRoute[]>([]);
   const [accountingVisited, setAccountingVisited] = useState(false);
+  const [settingsVisited, setSettingsVisited] = useState(false);
+  const lastAccountingRef = useRef<{ mode: AccountingMode; reportKey: ReportKey }>({ mode: "menu", reportKey: "menu" });
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
@@ -76,7 +78,12 @@ export default function HomeScreen() {
 
   const pushRoute = (next: AppRoute) => {
     setQuickNavOpen(false);
-    if (next.tab === "accounting") setAccountingVisited(true);
+    if (next.tab === "accounting") {
+      setAccountingVisited(true);
+      lastAccountingRef.current = { mode: next.mode, reportKey: next.reportKey };
+    } else if (next.tab === "settings") {
+      setSettingsVisited(true);
+    }
     setRoute((curr) => {
       if (!sameRoute(curr, next)) {
         setNavStack((stk) => [...stk.slice(-24), curr]);
@@ -88,9 +95,16 @@ export default function HomeScreen() {
 
   const go = (nextTab: Tab) => {
     if (nextTab === "accounting") {
-      // إذا ضغط المستخدم على تبويب المحاسبة وهو فيها بالفعل، يعود لقائمة المحاسبة
-      const nextMode: AccountingMode = route.tab === "accounting" ? "menu" : route.mode;
-      pushRoute({ tab: "accounting", mode: nextMode, reportKey: "menu" });
+      // إذا ضغط المستخدم على تبويب المحاسبة وهو فيها بالفعل، يعود لقائمة المحاسبة؛ وإلا يستعيد آخر شاشة كان يعمل عليها
+      if (route.tab === "accounting") {
+        pushRoute({ tab: "accounting", mode: "menu", reportKey: "menu" });
+      } else {
+        pushRoute({
+          tab: "accounting",
+          mode: lastAccountingRef.current.mode,
+          reportKey: lastAccountingRef.current.reportKey,
+        });
+      }
       return;
     }
     pushRoute({ tab: nextTab, mode: "menu", reportKey: "menu" });
@@ -112,6 +126,12 @@ export default function HomeScreen() {
     if (navStack.length > 0) {
       const prev = navStack[navStack.length - 1];
       setNavStack((stk) => stk.slice(0, -1));
+      if (prev.tab === "accounting") {
+        setAccountingVisited(true);
+        lastAccountingRef.current = { mode: prev.mode, reportKey: prev.reportKey };
+      } else if (prev.tab === "settings") {
+        setSettingsVisited(true);
+      }
       setRoute(prev);
       scrollRef.current?.scrollTo({ y: 0, animated: false });
       return true;
@@ -299,9 +319,11 @@ export default function HomeScreen() {
               <Text style={[styles.title, { color: colors.text, paddingHorizontal: 8, marginBottom: 16 }]}>المحاسبة والإدارة</Text>
             )}
             <AccountingModule
+              isVisible={tab === "accounting"}
               activeMode={route.mode}
               onModeChange={(nextMode) => {
                 if (nextMode === "menu") {
+                  lastAccountingRef.current = { mode: "menu", reportKey: "menu" };
                   setRoute({ tab: "accounting", mode: "menu", reportKey: "menu", targetId: null });
                   scrollRef.current?.scrollTo({ y: 0, animated: false });
                 } else {
@@ -326,8 +348,8 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {tab === "settings" && (
-          <View style={styles.transparentScreen}>
+        {(tab === "settings" || settingsVisited) && (
+          <View style={[styles.transparentScreen, { display: tab === "settings" ? "flex" : "none" }]}>
             <Text style={[styles.title, { color: colors.text, paddingHorizontal: 8, marginBottom: 16 }]}>الإعدادات</Text>
             <SettingsModule onBack={() => goBackStep()} />
             <TelegramSettings />
@@ -447,13 +469,13 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 20, paddingVertical: 15, paddingTop: 40, borderBottomLeftRadius: 20, borderBottomRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 5, zIndex: 10, marginBottom: 10 },
   brandRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", width: "100%", paddingHorizontal: 5 },
   brandTextWrap: { alignItems: "flex-start", flex: 1 },
-  brandName: { fontFamily: FONTS.heading, color: "#FFF", fontSize: 18, textAlign: "left" },
+  brandName: { fontFamily: FONTS.heading, color: "#FFF", fontSize: 21, textAlign: "left" },
   brandSub: { fontFamily: "Alexandria-Regular", color: "#94A3B8", fontSize: 10, textAlign: "left", marginTop: 2 },
   logo: { width: 90, height: 65 },
   scrollBackground: { paddingVertical: 16, paddingHorizontal: 16 },
   desktopContent: { maxWidth: 1200, alignSelf: "center", width: "100%" }, 
   transparentScreen: { backgroundColor: "transparent", paddingHorizontal: 4 },
-  title: { fontSize: 24, textAlign: "left", marginTop: 7, fontFamily: "CodecBold", width: "100%" },
+  title: { fontSize: 24, textAlign: "left", marginTop: 7, fontFamily: "Alexandria-Black", width: "100%" },
   hint: { fontSize: 12, textAlign: "left", marginVertical: 8, width: "100%" },
   kpiGrid: { flexDirection: "row-reverse", flexWrap: "wrap", justifyContent: "space-between", marginTop: 10, marginBottom: 0 },
   kpiCard: { width: "48%", borderRadius: 16, padding: 14, marginBottom: 12, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },

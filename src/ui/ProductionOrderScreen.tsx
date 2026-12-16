@@ -15,7 +15,7 @@ type Requirement = {
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export default function ProductionOrderScreen({ onBack }: { onBack: () => void }) {
+export default function ProductionOrderScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const [finishedItems, setFinishedItems] = useState<Item[]>([]);
   const [selectedFinished, setSelectedFinished] = useState<Item | null>(null);
@@ -26,9 +26,11 @@ export default function ProductionOrderScreen({ onBack }: { onBack: () => void }
   const [showPicker, setShowPicker] = useState(false);
   const [searchFinished, setSearchFinished] = useState(""); // 🚀 للبحث
   const [history, setHistory] = useState<any[]>([]);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  // تحميل المنتجات النهائية
+  // تحميل المنتجات النهائية وتحديث الأرصدة عند العودة للشاشة دون مسح الكمية المختارة
   useEffect(() => {
+    if (!isActive) return;
     (async () => {
       try {
         const all: any = await sqlite.getAllAsync(
@@ -36,9 +38,10 @@ export default function ProductionOrderScreen({ onBack }: { onBack: () => void }
         );
         setFinishedItems(all || []);
       } catch (e) { Alert.alert("تعذر تحميل البيانات", String(e)); }
-      loadHistory();
+      void loadHistory();
+      setRefreshTick((t) => t + 1);
     })();
-  }, []);
+  }, [isActive]);
 
   const loadHistory = async () => {
     try {
@@ -96,7 +99,7 @@ export default function ProductionOrderScreen({ onBack }: { onBack: () => void }
         setRequirements(reqs);
       } catch (e) { Alert.alert("تعذر حساب المتطلبات", String(e)); }
     })();
-  }, [selectedFinished, qty]);
+  }, [selectedFinished, qty, refreshTick]);
 
   const hasShortage = useMemo(() => requirements.some((r) => !r.enough), [requirements]);
   const canExecute = !!selectedFinished && !!bom && requirements.length > 0 && !hasShortage && Number(qty) > 0;
@@ -304,7 +307,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },

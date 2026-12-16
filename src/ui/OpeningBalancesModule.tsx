@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
   scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
   back: { paddingVertical: 8, marginBottom: 6, alignSelf: "flex-end" },
   backText: { textAlign: "right", fontWeight: "700" },
-  title: { fontSize: 20, marginBottom: 6, textAlign: "right", width: "100%", fontFamily: "CodecBold" },
+  title: { fontSize: 21, marginBottom: 6, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, lineHeight: 18, marginBottom: 12, textAlign: "right", width: "100%" },
   switchRow: { flexDirection: "row-reverse", gap: 8, marginBottom: 12 },
   switchItem: { flex: 1, borderWidth: 1, borderRadius: 8, padding: 11, alignItems: "center" },

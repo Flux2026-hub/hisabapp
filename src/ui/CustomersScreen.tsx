@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
@@ -22,7 +22,7 @@ const CONFIG: Record<Kind, any> = {
   suppliers: { singular: "المورد", plural: "الموردون", list: listSuppliers, create: createSupplier, update: updateSupplier, remove: deleteSupplier },
 };
 
-export default function CustomersScreen({ kind, onBack, initialPartyId, targetNonce }: { kind: Kind; onBack: () => void; initialPartyId?: string | null; targetNonce?: number }) {
+export default function CustomersScreen({ kind, onBack, initialPartyId, targetNonce, isActive = true }: { kind: Kind; onBack: () => void; initialPartyId?: string | null; targetNonce?: number; isActive?: boolean }) {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const cfg = CONFIG[kind];
@@ -51,6 +51,8 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
     } catch (e) { Alert.alert("تعذر تحميل البيانات", String(e)); }
   };
 
+  const lastAppliedNonceRef = useRef<number | undefined>(undefined);
+
   useEffect(() => {
     clearForm();
     setSearch("");
@@ -58,9 +60,17 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
   }, [kind]);
 
   useEffect(() => {
+    if (isActive) void load();
+  }, [isActive]);
+
+  useEffect(() => {
     if (!initialPartyId || rows.length === 0) return;
+    if (targetNonce !== undefined && lastAppliedNonceRef.current === targetNonce) return;
     const found = rows.find((r) => String(r.id) === String(initialPartyId));
-    if (found) edit(found);
+    if (found) {
+      lastAppliedNonceRef.current = targetNonce;
+      edit(found);
+    }
   }, [initialPartyId, targetNonce, rows.length]);
 
   const nextCode = useMemo(() => {
@@ -304,7 +314,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 12, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 12, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },

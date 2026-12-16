@@ -37,7 +37,7 @@ const fmtHistDate = (ts: number): string => {
 const fmtHistMoney = (v: number): string =>
   (Number.isFinite(v) ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function VouchersScreen({ onBack }: { onBack: () => void }) {
+export default function VouchersScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [vType, setVType] = useState<VType>("receipt");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -74,36 +74,38 @@ export default function VouchersScreen({ onBack }: { onBack: () => void }) {
   const [filterVType, setFilterVType] = useState<"all" | "receipt" | "payment">("all");
   const [filterParty, setFilterParty] = useState<"all" | "customer" | "supplier" | "account">("all");
 
+  const refreshLookups = async () => {
+    try {
+      try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_amount REAL;"); } catch (e) {}
+      try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_currency_code TEXT;"); } catch (e) {}
+      try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_exchange_rate REAL DEFAULT 1;"); } catch (e) {}
+
+      const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, currency_code FROM cashboxes ORDER BY name");
+      const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
+      const cust: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM customers ORDER BY name");
+      const sup: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
+      const acc: any = await sqlite.getAllAsync("SELECT id, code, name, account_type, balance FROM accounts ORDER BY code");
+
+      setCashboxes(cb || []);
+      setCustomers(cust || []);
+      setSuppliers(sup || []);
+      setAccounts(acc || []);
+
+      const normalized = (cur || []).map((x: any) => ({
+        id: x.id, code: x.code, name: x.name, symbol: x.symbol,
+        exchangeRate: Number(x.exchange_rate ?? x.exchangeRate ?? 1) || 1,
+        isBase: !!(x.is_base ?? x.isBase),
+      }));
+      setCurrencies(normalized);
+      const baseCur = normalized.find((x: any) => x.isBase);
+      if (baseCur) setCurrency((prev: any) => prev || baseCur);
+      await loadHistory();
+    } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+  };
+
   useEffect(() => {
-    (async () => {
-      try {
-        // إنشاء العمود الجديد في قاعدة البيانات إذا لم يكن موجوداً
-        try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_amount REAL;"); } catch (e) {}
-        try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_currency_code TEXT;"); } catch (e) {}
-        try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_exchange_rate REAL DEFAULT 1;"); } catch (e) {}
-
-        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, cashbox_type, currency_code FROM cashboxes ORDER BY name");
-        const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
-        const cust: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM customers ORDER BY name");
-        const sup: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
-        const acc: any = await sqlite.getAllAsync("SELECT id, code, name, account_type, balance FROM accounts ORDER BY code");
-
-        setCashboxes(cb || []);
-        setCustomers(cust || []);
-        setSuppliers(sup || []);
-        setAccounts(acc || []);
-
-        const normalized = (cur || []).map((x: any) => ({
-          id: x.id, code: x.code, name: x.name, symbol: x.symbol,
-          exchangeRate: Number(x.exchange_rate ?? x.exchangeRate ?? 1) || 1,
-          isBase: !!(x.is_base ?? x.isBase),
-        }));
-        setCurrencies(normalized);
-        const baseCur = normalized.find((x: any) => x.isBase);
-        if (baseCur) setCurrency(baseCur);
-      } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
-    })();
-  }, []);
+    if (isActive) void refreshLookups();
+  }, [isActive]);
 
   useEffect(() => { loadHistory(); }, [filterVType, filterParty]);
 
@@ -692,7 +694,7 @@ const styles = StyleSheet.create({
   scrollContent: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 4 },
   backText: { textAlign: "left", fontWeight: "800", fontSize: 13 },
-  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 16, lineHeight: 18, textAlign: "left", width: "100%" },
   toggleRow: { flexDirection: "row-reverse", gap: 10, marginBottom: 16 },
   toggleBtn: { flex: 1, paddingVertical: 14, borderRadius: 14, borderWidth: 1.2, alignItems: "center" },

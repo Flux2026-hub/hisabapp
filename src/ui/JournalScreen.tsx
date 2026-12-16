@@ -76,7 +76,7 @@ type JLine = {
   lineDesc: string;
 };
 
-export default function JournalScreen({ onBack }: { onBack: () => void }) {
+export default function JournalScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [accounts, setAccounts] = useState<any[]>([]);
   const [cashboxes, setCashboxes] = useState<any[]>([]);
@@ -130,46 +130,51 @@ export default function JournalScreen({ onBack }: { onBack: () => void }) {
     return Number.isFinite(r) && r > 0 ? r : 1;
   };
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [acc, boxes, cust, supp, cur]: any[] = await Promise.all([
-          sqlite.getAllAsync("SELECT id, code, name, account_type FROM accounts ORDER BY code"),
-          sqlite.getAllAsync(
-            "SELECT id, code, name, COALESCE(currency_code, 'YER') currency_code, COALESCE(account_code, '') account_code, COALESCE(cashbox_type, '') cashbox_type FROM cashboxes ORDER BY code"
-          ),
-          sqlite.getAllAsync("SELECT id, name, code, account_code FROM customers ORDER BY name"),
-          sqlite.getAllAsync("SELECT id, name, code, account_code FROM suppliers ORDER BY name"),
-          sqlite.getAllAsync("SELECT * FROM currencies ORDER BY is_base DESC, code"),
-        ]);
+  const refreshLookups = async () => {
+    try {
+      const [acc, boxes, cust, supp, cur]: any[] = await Promise.all([
+        sqlite.getAllAsync("SELECT id, code, name, account_type FROM accounts ORDER BY code"),
+        sqlite.getAllAsync(
+          "SELECT id, code, name, COALESCE(currency_code, 'YER') currency_code, COALESCE(account_code, '') account_code, COALESCE(cashbox_type, '') cashbox_type FROM cashboxes ORDER BY code"
+        ),
+        sqlite.getAllAsync("SELECT id, name, code, account_code FROM customers ORDER BY name"),
+        sqlite.getAllAsync("SELECT id, name, code, account_code FROM suppliers ORDER BY name"),
+        sqlite.getAllAsync("SELECT * FROM currencies ORDER BY is_base DESC, code"),
+      ]);
 
-        setAccounts(acc || []);
-        setCashboxes(
-          (boxes || []).filter(
-            (b: any) => b.cashbox_type !== "group" && b.cashbox_type !== "header"
-          )
-        );
-        setCustomers(cust || []);
-        setSuppliers(supp || []);
+      setAccounts(acc || []);
+      setCashboxes(
+        (boxes || []).filter(
+          (b: any) => b.cashbox_type !== "group" && b.cashbox_type !== "header"
+        )
+      );
+      setCustomers(cust || []);
+      setSuppliers(supp || []);
 
-        const normalized = (cur || []).map((c: any) => ({
-          ...c,
-          isBase: !!(c.is_base ?? c.isBase),
-          effectiveRate: Number(c.exchange_rate ?? c.rate_to_base ?? c.rate ?? 1) || 1,
-        }));
-        setCurrencies(normalized);
-        const base = normalized.find((c: any) => c.isBase) || normalized[0];
-        if (base) {
-          setCurrency(base);
+      const normalized = (cur || []).map((c: any) => ({
+        ...c,
+        isBase: !!(c.is_base ?? c.isBase),
+        effectiveRate: Number(c.exchange_rate ?? c.rate_to_base ?? c.rate ?? 1) || 1,
+      }));
+      setCurrencies(normalized);
+      const base = normalized.find((c: any) => c.isBase) || normalized[0];
+      if (base) {
+        setCurrency((prev: any) => {
+          if (prev) return prev;
           setExchangeRate("1");
-        }
-
-        await loadHistory();
-      } catch (e) {
-        Alert.alert("تعذر التحميل", String(e));
+          return base;
+        });
       }
-    })();
-  }, []);
+
+      await loadHistory();
+    } catch (e) {
+      Alert.alert("تعذر التحميل", String(e));
+    }
+  };
+
+  useEffect(() => {
+    if (isActive) void refreshLookups();
+  }, [isActive]);
 
   const loadHistory = async () => {
     const rows: any = await sqlite.getAllAsync(
@@ -1396,7 +1401,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 14, paddingBottom: 44 },
   back: { alignSelf: "flex-end", paddingVertical: 8, marginBottom: 4 },
   backText: { fontWeight: "700", fontSize: 13, textAlign: "right" },
-  screenTitle: { fontSize: 20, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
   headerBox: { flexDirection: "row-reverse", gap: 8, marginBottom: 12 },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%", fontWeight: "600" },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },

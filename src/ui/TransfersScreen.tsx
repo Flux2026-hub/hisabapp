@@ -13,7 +13,7 @@ const n = (v: unknown, d = 0) => Number.isFinite(Number(v)) ? Number(v) : d;
 const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const positive = (v: unknown) => Number.isFinite(Number(v)) && Number(v) > 0;
 
-export default function TransfersScreen({ onBack }: { onBack: () => void }) {
+export default function TransfersScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [cashboxes, setCashboxes] = useState<Cashbox[]>([]);
   const [from, setFrom] = useState<Cashbox | null>(null), [to, setTo] = useState<Cashbox | null>(null);
@@ -25,7 +25,7 @@ export default function TransfersScreen({ onBack }: { onBack: () => void }) {
   const different = !!from && !!to && from.currency_code !== to.currency_code;
   const sourceAmount = n(amount), exchangeRate = different ? n(rate) : 1, targetAmount = sourceAmount * exchangeRate;
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => { if (isActive) void loadData(); }, [isActive]);
   const loadData = async () => {
     try {
       const rows: any[] = await sqlite.getAllAsync(`SELECT id,code,name,balance,COALESCE(currency_code,'YER') currency_code FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name`);
@@ -93,4 +93,4 @@ export default function TransfersScreen({ onBack }: { onBack: () => void }) {
   </ScrollView></KeyboardAvoidingView>;
 }
 const fromCurrency = (c: Cashbox | null) => c?.currency_code || "YER"; const toCurrency = (c: Cashbox | null) => c?.currency_code || "YER";
-const s = StyleSheet.create({ container: { padding: 12, paddingBottom: 40 }, back: { paddingVertical: 10, fontWeight: "700" }, title: { fontSize: 22, fontWeight: "800", marginBottom: 12 }, label: { textAlign: "right", marginTop: 10, marginBottom: 4, fontSize: 12 }, input: { borderWidth: 1, borderRadius: 8, padding: 11, fontSize: 14 }, suggest: { maxHeight: 210, borderWidth: 1, borderRadius: 8 }, item: { padding: 10, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" }, name: { textAlign: "right", fontWeight: "700" }, currency: { textAlign: "center", fontWeight: "800", padding: 12 }, preview: { textAlign: "right", padding: 12, fontWeight: "700" }, buttons: { flexDirection: "row", gap: 10, marginTop: 16 }, primary: { flex: 1, padding: 14, borderRadius: 10 }, primaryText: { color: "#fff", textAlign: "center", fontWeight: "700" }, cancel: { padding: 14, borderRadius: 10, backgroundColor: "#e2e8f0" }, section: { fontSize: 17, fontWeight: "800", marginTop: 22, marginBottom: 8 }, history: { borderWidth: 1, borderRadius: 10, padding: 12, flexDirection: "row", marginBottom: 8 }, actions: { flexDirection: "row", gap: 2, alignItems: "center" }, iconBtn: { padding: 7, borderRadius: 8, alignItems: "center", justifyContent: "center" }, info: { flex: 1, alignItems: "flex-end", paddingRight: 10 } });
+const s = StyleSheet.create({ container: { padding: 12, paddingBottom: 40 }, back: { paddingVertical: 10, fontWeight: "700" }, title: { fontSize: 22, fontFamily: "Alexandria-Black", marginBottom: 12 }, label: { textAlign: "right", marginTop: 10, marginBottom: 4, fontSize: 12 }, input: { borderWidth: 1, borderRadius: 8, padding: 11, fontSize: 14 }, suggest: { maxHeight: 210, borderWidth: 1, borderRadius: 8 }, item: { padding: 10, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" }, name: { textAlign: "right", fontWeight: "700" }, currency: { textAlign: "center", fontWeight: "800", padding: 12 }, preview: { textAlign: "right", padding: 12, fontWeight: "700" }, buttons: { flexDirection: "row", gap: 10, marginTop: 16 }, primary: { flex: 1, padding: 14, borderRadius: 10 }, primaryText: { color: "#fff", textAlign: "center", fontWeight: "700" }, cancel: { padding: 14, borderRadius: 10, backgroundColor: "#e2e8f0" }, section: { fontSize: 17, fontWeight: "800", marginTop: 22, marginBottom: 8 }, history: { borderWidth: 1, borderRadius: 10, padding: 12, flexDirection: "row", marginBottom: 8 }, actions: { flexDirection: "row", gap: 2, alignItems: "center" }, iconBtn: { padding: 7, borderRadius: 8, alignItems: "center", justifyContent: "center" }, info: { flex: 1, alignItems: "flex-end", paddingRight: 10 } });

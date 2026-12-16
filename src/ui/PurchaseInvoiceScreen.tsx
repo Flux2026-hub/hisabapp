@@ -26,7 +26,7 @@ const parseLocalDateMs = (ymd: string) => {
   return new Date(y, m - 1, d, n.getHours(), n.getMinutes(), n.getSeconds()).getTime();
 };
 
-export default function PurchaseInv({ onBack }: { onBack: () => void }) {
+export default function PurchaseInv({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [suppliers, setSuppliers] = useState<Row[]>([]);
   const [currencies, setCurrencies] = useState<Row[]>([]);
@@ -59,32 +59,34 @@ export default function PurchaseInv({ onBack }: { onBack: () => void }) {
   const [previewInvoice, setPreviewInvoice] = useState<InvoicePrintData | null>(null);
   const [tplPicker, setTplPicker] = useState<{ data: InvoicePrintData; mode: "print" | "share"; fileName: string } | null>(null);
 
+  const refreshLookups = async () => {
+    try {
+      const s: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
+      const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
+      const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, COALESCE(currency_code, 'YER') as currency_code, cashbox_type FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name");
+      setSuppliers(s || []);
+      setCashboxes(cb || []);
+
+      const normalizedCurrencies = (cur || []).map((x: any) => ({
+        id: x.id,
+        code: x.code,
+        name: x.name,
+        symbol: x.symbol,
+        exchangeRate: Number(x.exchange_rate ?? x.exchangeRate ?? 1) || 1,
+        isBase: !!(x.is_base ?? x.isBase),
+      }));
+      setCurrencies(normalizedCurrencies);
+      const baseCur = normalizedCurrencies.find((x: any) => x.isBase);
+      if (baseCur) setCurrency((prev: any) => prev || baseCur);
+
+      await loadItems();
+      await loadHistory();
+    } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
+  };
+
   useEffect(() => {
-    (async () => {
-      try {
-        const s: any = await sqlite.getAllAsync("SELECT id, code, name, phone, balance FROM suppliers ORDER BY name");
-        const cur: any = await sqlite.getAllAsync("SELECT id, code, name, symbol, exchange_rate, is_base FROM currencies ORDER BY is_base DESC, code");
-        const cb: any = await sqlite.getAllAsync("SELECT id, code, name, balance, COALESCE(currency_code, 'YER') as currency_code, cashbox_type FROM cashboxes c WHERE NOT EXISTS (SELECT 1 FROM cashboxes ch WHERE ch.parent_id = c.id) ORDER BY name");
-        setSuppliers(s || []);
-        setCashboxes(cb || []);
-
-        const normalizedCurrencies = (cur || []).map((x: any) => ({
-          id: x.id,
-          code: x.code,
-          name: x.name,
-          symbol: x.symbol,
-          exchangeRate: Number(x.exchange_rate ?? x.exchangeRate ?? 1) || 1,
-          isBase: !!(x.is_base ?? x.isBase),
-        }));
-        setCurrencies(normalizedCurrencies);
-        const baseCur = normalizedCurrencies.find((x: any) => x.isBase);
-        if (baseCur) setCurrency(baseCur);
-
-        await loadItems();
-        await loadHistory();
-      } catch (e) { Alert.alert("تعذر التحميل", String(e)); }
-    })();
-  }, []);
+    if (isActive) void refreshLookups();
+  }, [isActive]);
 
   const loadSuppliersAndCashboxes = async () => {
     try {
@@ -837,7 +839,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },

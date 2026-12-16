@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import BrandBanner from "./components/BrandBanner";
 import { getDefaultAccounts, saveDefaultAccounts, listAccounts } from "../sync/accounting";
@@ -47,7 +47,7 @@ const EMPTY_MAP: Record<FieldKey, string> = {
   supplierAccount: "",
 };
 
-export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }) {
+export default function DefaultAccountsScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [values, setValues] = useState<Record<FieldKey, string>>({ ...EMPTY_MAP });
@@ -84,7 +84,19 @@ export default function DefaultAccountsScreen({ onBack }: { onBack: () => void }
     }
   };
 
-  useEffect(() => { void load(); }, []);
+  const loadedOnceRef = useRef(false);
+
+  useEffect(() => {
+    if (!isActive) return;
+    if (!loadedOnceRef.current) {
+      loadedOnceRef.current = true;
+      void load();
+    } else {
+      listAccounts()
+        .then((accs) => setAccounts((accs as Account[]) || []))
+        .catch(() => {});
+    }
+  }, [isActive]);
 
   const save = async () => {
     const missing = FIELDS.filter((field) => !values[field.key]).map((field) => field.title);
@@ -167,7 +179,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 16, paddingTop: 20, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 20, lineHeight: 18, textAlign: "left", width: "100%" },
   label: { fontSize: 12, marginBottom: 5, fontWeight: "700", textAlign: "right", width: "100%" },
   input: { borderWidth: 1.2, borderRadius: 12, padding: 13, fontSize: 14, fontWeight: "600", textAlign: "right", width: "100%" },

@@ -47,7 +47,26 @@ const MENU: MenuItem[] = [
   { section: "التقارير", mode: "reports", label: "التقارير", icon: "chart-box" },
 ];
 
+const KEEP_ALIVE_MODES: ReadonlyArray<AccountingMode> = [
+  "salesInvoice",
+  "purchaseInvoice",
+  "voucher",
+  "journal",
+  "transfer",
+  "customers",
+  "suppliers",
+  "cashboxes",
+  "accounts",
+  "items",
+  "currencies",
+  "recipe",
+  "production",
+  "salesReps",
+  "defaultAccounts",
+];
+
 type AccountingModuleProps = {
+  isVisible?: boolean;
   activeMode?: AccountingMode;
   onModeChange?: (next: AccountingMode) => void;
   activeReportKey?: ReportKey;
@@ -58,6 +77,7 @@ type AccountingModuleProps = {
 };
 
 export default function AccountingModule({
+  isVisible = true,
   activeMode,
   onModeChange,
   activeReportKey,
@@ -78,13 +98,13 @@ export default function AccountingModule({
   };
   const [pending, setPending] = useState(0);
 
-  const [mountedScreens, setMountedScreens] = useState<string[]>([]);
+  const [mountedScreens, setMountedScreens] = useState<AccountingMode[]>([]);
 
   useEffect(() => {
-    if ((mode === "salesInvoice" || mode === "purchaseInvoice") && !mountedScreens.includes(mode)) {
+    if (KEEP_ALIVE_MODES.includes(mode) && !mountedScreens.includes(mode)) {
       setMountedScreens((prev) => [...prev, mode]);
     }
-  }, [mode]);
+  }, [mode, mountedScreens]);
 
   useEffect(() => {
     getPendingSyncCount().then(setPending).catch(() => {});
@@ -121,28 +141,105 @@ export default function AccountingModule({
 
       {mountedScreens.includes("salesInvoice") && (
         <View style={{ flex: 1, display: mode === "salesInvoice" ? "flex" : "none" }}>
-          <SalesInvoiceScreen onBack={goMenu} />
+          <SalesInvoiceScreen onBack={goMenu} isActive={isVisible && mode === "salesInvoice"} />
         </View>
       )}
       {mountedScreens.includes("purchaseInvoice") && (
         <View style={{ flex: 1, display: mode === "purchaseInvoice" ? "flex" : "none" }}>
-          <PurchaseInvoiceScreen onBack={goMenu} />
+          <PurchaseInvoiceScreen onBack={goMenu} isActive={isVisible && mode === "purchaseInvoice"} />
         </View>
       )}
-
-      {mode === "customers" || mode === "suppliers" ? <CustomersScreen kind={mode} onBack={goMenu} initialPartyId={targetId} targetNonce={targetNonce} /> : null}
-      {mode === "currencies" ? <CurrenciesScreen onBack={goMenu} /> : null}
-      {mode === "items" ? <ItemsScreen onBack={goMenu} initialItemId={targetId} targetNonce={targetNonce} /> : null}
-      {mode === "recipe" ? <ProductRecipeScreen onBack={goMenu} /> : null}
-      {mode === "production" ? <ProductionOrderScreen onBack={goMenu} /> : null}
-      {mode === "cashboxes" ? <CashboxesScreen onBack={goMenu} /> : null}
-      {mode === "accounts" ? <AccountsScreen onBack={goMenu} /> : null}
-      {mode === "salesReps" ? <SalesRepsScreen onBack={goMenu} /> : null}
-      {mode === "voucher" ? <VouchersScreen onBack={goMenu} /> : null}
-      {mode === "journal" ? <JournalScreen onBack={goMenu} /> : null}
-      {mode === "transfer" ? <TransfersScreen onBack={goMenu} /> : null}
-      {mode === "reports" ? <ReportsIndex onBack={goMenu} activeKey={activeReportKey} onKeyChange={onReportKeyChange} initialTargetId={targetId} targetNonce={targetNonce} /> : null}
-      {mode === "defaultAccounts" ? <DefaultAccountsScreen onBack={goMenu} /> : null} {/* ✅ عرض الشاشة الجديدة */}
+      {mountedScreens.includes("voucher") && (
+        <View style={{ flex: 1, display: mode === "voucher" ? "flex" : "none" }}>
+          <VouchersScreen onBack={goMenu} isActive={isVisible && mode === "voucher"} />
+        </View>
+      )}
+      {mountedScreens.includes("journal") && (
+        <View style={{ flex: 1, display: mode === "journal" ? "flex" : "none" }}>
+          <JournalScreen onBack={goMenu} isActive={isVisible && mode === "journal"} />
+        </View>
+      )}
+      {mountedScreens.includes("transfer") && (
+        <View style={{ flex: 1, display: mode === "transfer" ? "flex" : "none" }}>
+          <TransfersScreen onBack={goMenu} isActive={isVisible && mode === "transfer"} />
+        </View>
+      )}
+      {mountedScreens.includes("customers") && (
+        <View style={{ flex: 1, display: mode === "customers" ? "flex" : "none" }}>
+          <CustomersScreen
+            kind="customers"
+            onBack={goMenu}
+            initialPartyId={mode === "customers" ? targetId : null}
+            targetNonce={mode === "customers" ? targetNonce : undefined}
+            isActive={isVisible && mode === "customers"}
+          />
+        </View>
+      )}
+      {mountedScreens.includes("suppliers") && (
+        <View style={{ flex: 1, display: mode === "suppliers" ? "flex" : "none" }}>
+          <CustomersScreen
+            kind="suppliers"
+            onBack={goMenu}
+            initialPartyId={mode === "suppliers" ? targetId : null}
+            targetNonce={mode === "suppliers" ? targetNonce : undefined}
+            isActive={isVisible && mode === "suppliers"}
+          />
+        </View>
+      )}
+      {mountedScreens.includes("cashboxes") && (
+        <View style={{ flex: 1, display: mode === "cashboxes" ? "flex" : "none" }}>
+          <CashboxesScreen onBack={goMenu} isActive={isVisible && mode === "cashboxes"} />
+        </View>
+      )}
+      {mountedScreens.includes("accounts") && (
+        <View style={{ flex: 1, display: mode === "accounts" ? "flex" : "none" }}>
+          <AccountsScreen onBack={goMenu} isActive={isVisible && mode === "accounts"} />
+        </View>
+      )}
+      {mountedScreens.includes("items") && (
+        <View style={{ flex: 1, display: mode === "items" ? "flex" : "none" }}>
+          <ItemsScreen
+            onBack={goMenu}
+            initialItemId={mode === "items" ? targetId : null}
+            targetNonce={mode === "items" ? targetNonce : undefined}
+            isActive={isVisible && mode === "items"}
+          />
+        </View>
+      )}
+      {mountedScreens.includes("currencies") && (
+        <View style={{ flex: 1, display: mode === "currencies" ? "flex" : "none" }}>
+          <CurrenciesScreen onBack={goMenu} isActive={isVisible && mode === "currencies"} />
+        </View>
+      )}
+      {mountedScreens.includes("recipe") && (
+        <View style={{ flex: 1, display: mode === "recipe" ? "flex" : "none" }}>
+          <ProductRecipeScreen onBack={goMenu} isActive={isVisible && mode === "recipe"} />
+        </View>
+      )}
+      {mountedScreens.includes("production") && (
+        <View style={{ flex: 1, display: mode === "production" ? "flex" : "none" }}>
+          <ProductionOrderScreen onBack={goMenu} isActive={isVisible && mode === "production"} />
+        </View>
+      )}
+      {mountedScreens.includes("salesReps") && (
+        <View style={{ flex: 1, display: mode === "salesReps" ? "flex" : "none" }}>
+          <SalesRepsScreen onBack={goMenu} isActive={isVisible && mode === "salesReps"} />
+        </View>
+      )}
+      {mountedScreens.includes("defaultAccounts") && (
+        <View style={{ flex: 1, display: mode === "defaultAccounts" ? "flex" : "none" }}>
+          <DefaultAccountsScreen onBack={goMenu} isActive={isVisible && mode === "defaultAccounts"} />
+        </View>
+      )}
+      {mode === "reports" ? (
+        <ReportsIndex
+          onBack={goMenu}
+          activeKey={activeReportKey}
+          onKeyChange={onReportKeyChange}
+          initialTargetId={targetId}
+          targetNonce={targetNonce}
+        />
+      ) : null}
 
       {mode === "menu" && (
         <ScrollView contentContainerStyle={[styles.scrollContent, isDesktop && styles.desktopContent]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true}>
@@ -163,7 +260,7 @@ export default function AccountingModule({
           {sections.map((sectionName) => (
             <View key={sectionName} style={styles.sectionBlock}>
               <View style={{ width: "100%" }}>
-                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>{sectionName}</Text>
+                <Text style={[styles.sectionLabel, { color: colors.text }]}>{sectionName}</Text>
               </View>
               <View style={[styles.sectionDivider, { backgroundColor: colors.border }]} />
               <View style={styles.grid}>
@@ -202,6 +299,6 @@ const styles = StyleSheet.create({
   tile: { flexDirection: "column", alignItems: "center", justifyContent: "center", borderRadius: 16, paddingVertical: 20, paddingHorizontal: 10, minWidth: "30%", flexGrow: 1, flexBasis: "30%", shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },
   iconCircle: { width: 56, height: 56, borderRadius: 28, justifyContent: "center", alignItems: "center", marginBottom: 12 },
   tileText: { fontSize: 13, fontFamily: "CodecBold", textAlign: "center" },
-  sectionLabel: { fontSize: 13, fontFamily: "CodecBold", textAlign: "left", width: "100%", marginBottom: 8 },
+  sectionLabel: { fontSize: 14, fontFamily: "Alexandria-Black", textAlign: "left", width: "100%", marginBottom: 8 },
   sectionDivider: { marginBottom: 15, height: 1, width: "100%" },
 });

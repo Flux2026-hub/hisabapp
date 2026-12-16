@@ -29,7 +29,7 @@ const TYPE_MAP: Record<string, AccountType> = {
   expense: "expense",
 };
 
-export default function AccountsScreen({ onBack }: { onBack: () => void }) {
+export default function AccountsScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [rows, setRows] = useState<Row[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
     } catch (e) { Alert.alert("تعذر تحميل الحسابات", String(e)); }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (isActive) void load(); }, [isActive]);
 
   const typeOf = (r: Row): AccountType => TYPE_MAP[String(r.accountType ?? "")] ?? "asset";
   const tabRows = useMemo(() => rows.filter((r) => typeOf(r) === activeTab), [rows, activeTab]);
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   tabs: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 10 },
   tab: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },

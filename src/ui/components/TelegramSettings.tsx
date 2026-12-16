@@ -86,7 +86,7 @@ export default function TelegramSettings() {
 
 const styles = StyleSheet.create({
   container: { padding: 15, borderRadius: 12, marginVertical: 10, borderWidth: 1 },
-  title: { fontSize: 18, fontFamily: "CodecBold", marginBottom: 5, textAlign: "right" },
+  title: { fontSize: 19, fontFamily: "Alexandria-Black", marginBottom: 5, textAlign: "right" },
   subtitle: { fontSize: 12, marginBottom: 14, textAlign: "right" },
   tokenRow: { flexDirection: "row", gap: 8, marginBottom: 10, alignItems: "center" },
   eyeBtn: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, height: 44, justifyContent: "center", alignItems: "center" },

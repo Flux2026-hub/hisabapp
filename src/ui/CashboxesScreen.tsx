@@ -17,7 +17,7 @@ const TYPES: { key: CashboxType; label: string; color: string }[] = [
 
 const TYPE_MAP: Record<string, CashboxType> = { main: "main", sub: "sub", analytical: "analytical" };
 
-export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
+export default function CashboxesScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
   const [rows, setRows] = useState<Row[]>([]);
   const [accounts, setAccounts] = useState<Row[]>([]);
@@ -50,7 +50,7 @@ export default function CashboxesScreen({ onBack }: { onBack: () => void }) {
     } catch (e) { Alert.alert("تعذر تحميل الصناديق", String(e)); }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (isActive) void load(); }, [isActive]);
 
   // التجميع يبقى حسب العملة؛ لا يجوز جمع YER وSAR في رقم واحد.
   const getAggregatedBalances = (boxId: string, allRows: Row[], seen = new Set<string>()): Record<string, number> => {
@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   tabs: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 10 },
   tab: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },

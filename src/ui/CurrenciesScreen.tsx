@@ -10,7 +10,7 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 type Row = any;
 
-export default function CurrenciesScreen({ onBack }: { onBack: () => void }) {
+export default function CurrenciesScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const [rows, setRows] = useState<Row[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export default function CurrenciesScreen({ onBack }: { onBack: () => void }) {
     } catch (e) { Alert.alert("تعذر تحميل العملات", String(e)); }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (isActive) void load(); }, [isActive]);
 
   const clearForm = () => {
     setEditingId(null); setCode(""); setName(""); setSymbol(""); setExchangeRate("1"); setIsBase(false);
@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },

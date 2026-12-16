@@ -9,7 +9,7 @@ type BomLine = { id: string; bom_id: string; component_item_id: string; quantity
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export default function ProductRecipeScreen({ onBack }: { onBack: () => void }) {
+export default function ProductRecipeScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme(); // 🚀 قراءة الألوان
   const [finishedItems, setFinishedItems] = useState<Item[]>([]);
   const [components, setComponents] = useState<Item[]>([]);
@@ -35,8 +35,9 @@ export default function ProductRecipeScreen({ onBack }: { onBack: () => void }) 
 
   const UNITS_LIST = ["جرام", "كيلو", "لتر", "حبة", "عبوة", "علبة", "كرتون"];
 
-  // تحميل الأصناف
+  // تحميل الأصناف (يُحدّث تلقائياً عند العودة للشاشة دون المساس بالتركيبة قيد التعديل)
   useEffect(() => {
+    if (!isActive) return;
     (async () => {
       try {
         const all: any = await sqlite.getAllAsync("SELECT id, sku, name, item_type as itemType, unit, stock_quantity as stockQuantity FROM items ORDER BY name");
@@ -46,7 +47,7 @@ export default function ProductRecipeScreen({ onBack }: { onBack: () => void }) 
         setComponents(comp);
       } catch (e) { Alert.alert("تعذر تحميل الأصناف", String(e)); }
     })();
-  }, []);
+  }, [isActive]);
 
   // تحميل التركيبة عند اختيار منتج نهائي
   useEffect(() => {
@@ -280,7 +281,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 20, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   sectionTitle: { fontSize: 16, marginTop: 16, marginBottom: 8, textAlign: "left", width: "100%", fontFamily: "CodecBold" },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%" },

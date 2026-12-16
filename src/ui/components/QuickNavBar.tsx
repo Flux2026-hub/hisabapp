@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -67,31 +68,39 @@ export default function QuickNavBar({
   useEffect(() => {
     Animated.timing(anim, {
       toValue: open ? 1 : 0,
-      duration: 160,
+      duration: 180,
       useNativeDriver: true,
     }).start();
   }, [open, anim]);
 
   if (!open) return null;
 
-  const barBottom = Math.max(66, navHeight + 8);
+  const isDark = !!colors.isDark;
+  const barBottom = Math.max(66, navHeight + 10);
   const translateY = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [14, 0],
+    outputRange: [18, 0],
   });
 
-  const pillBg = colors.isDark ? "#1E293B" : "#F2F5F8";
+  const sheetBg = isDark ? "#0F172A" : "#F8FAFC";
+  const pillBg = isDark ? "#1E293B" : "#FFFFFF";
+  const titlePillBg = isDark ? "#172033" : "#F1F5F9";
+  const handleBg = isDark ? "#334155" : "#CBD5E1";
+  const dividerBg = isDark ? "rgba(148,163,184,0.14)" : "#EEF2F7";
+  const softIconColor = isDark ? "#94A3B8" : "#7C8FB8";
+  const topIconColor = isDark ? "#E2E8F0" : "#1E293B";
+  const activeChipBg = isDark ? "#1E3A5F" : "#0B2545";
 
   return (
     <>
-      {/* خلفية خفيفة فوق الشريط السفلي فقط لإغلاق القائمة عند الضغط خارجها */}
+      {/* خلفية خفيفة لإغلاق الشريط عند الضغط خارج اللوحة */}
       <Pressable
         onPress={onClose}
         style={[styles.backdrop, { bottom: navHeight }]}
         accessibilityLabel="إغلاق شريط التنقل السريع"
       />
 
-      {/* الشريط المستطيل العائم بدون ظلال مزعجة */}
+      {/* اللوحة العائمة الحديثة بدون حدود زرقاء */}
       <Animated.View
         style={[
           styles.barWrapper,
@@ -105,82 +114,102 @@ export default function QuickNavBar({
       >
         <View
           style={[
-            styles.rectBar,
+            styles.sheet,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
+              backgroundColor: sheetBg,
+              borderWidth: isDark ? 1 : 0,
+              borderColor: isDark ? "rgba(148,163,184,0.14)" : "transparent",
             },
           ]}
         >
-          {/* سطر علوي: رجوع · الكل · الحاسبة + اسم الشاشة الحالية */}
-          <View style={[styles.barHeader, { borderBottomColor: colors.border }]}>
-            <Text
-              style={[styles.currentLabel, { color: colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {currentTitle}
-            </Text>
-
-            <View style={styles.barHeaderBtns}>
-              <Pressable
-                android_ripple={{ color: "rgba(0,0,0,0.08)" }}
-                onPress={() => {
-                  onClose();
-                  onOpenCalculator();
-                }}
-                style={[styles.miniBtn, { backgroundColor: pillBg }]}
-              >
-                <MaterialCommunityIcons
-                  name="calculator-variant-outline"
-                  size={15}
-                  color="#F97316"
-                />
-                <Text style={[styles.miniBtnText, { color: colors.text }]}>
-                  الحاسبة
-                </Text>
-              </Pressable>
-
-              <Pressable
-                android_ripple={{ color: "rgba(0,0,0,0.08)" }}
-                onPress={() => {
-                  onClose();
-                  onSelect("accounting:menu");
-                }}
-                style={[styles.miniBtn, { backgroundColor: pillBg }]}
-              >
-                <MaterialCommunityIcons
-                  name="view-grid-outline"
-                  size={14}
-                  color={colors.text}
-                />
-                <Text style={[styles.miniBtnText, { color: colors.text }]}>
-                  الكل
-                </Text>
-              </Pressable>
-
-              {canGoBack && (
-                <Pressable
-                  android_ripple={{ color: "rgba(0,0,0,0.08)" }}
-                  onPress={() => {
-                    onClose();
-                    onBack();
-                  }}
-                  style={[styles.miniBtn, { backgroundColor: pillBg }]}
-                >
-                  <MaterialCommunityIcons
-                    name="arrow-right"
-                    size={14}
-                    color={colors.blue}
-                  />
-                  <Text style={[styles.miniBtnText, { color: colors.blue }]}>
-                    رجوع
-                  </Text>
-                </Pressable>
-              )}
-            </View>
+          {/* مقبض علوي رفيع */}
+          <View style={styles.handleWrap}>
+            <View style={[styles.handle, { backgroundColor: handleBg }]} />
           </View>
 
-          {/* شريط عناوين الشاشات — يبدأ من اليمين بأهم الشاشات */}
+          {/* الصف العلوي: عنوان الشاشة الحالية + الأزرار العائمة (الحاسبة · الكل · رجوع) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.topRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={[styles.titlePill, { backgroundColor: titlePillBg }]}>
+              <Text
+                style={[styles.currentLabel, { color: isDark ? "#CBD5E1" : "#334155" }]}
+                numberOfLines={1}
+              >
+                {currentTitle}
+              </Text>
+            </View>
+
+            <Pressable
+              android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}
+              onPress={() => {
+                onClose();
+                onOpenCalculator();
+              }}
+              style={({ pressed }) => [
+                styles.floatingPill,
+                { backgroundColor: pillBg },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="calculator-variant-outline"
+                size={16}
+                color="#F97316"
+              />
+              <Text style={[styles.pillText, { color: colors.text }]}>الحاسبة</Text>
+            </Pressable>
+
+            <Pressable
+              android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}
+              onPress={() => {
+                onClose();
+                onSelect("accounting:menu");
+              }}
+              style={({ pressed }) => [
+                styles.floatingPill,
+                { backgroundColor: pillBg },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="view-grid-outline"
+                size={15}
+                color={topIconColor}
+              />
+              <Text style={[styles.pillText, { color: colors.text }]}>الكل</Text>
+            </Pressable>
+
+            {canGoBack && (
+              <Pressable
+                android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}
+                onPress={() => {
+                  onClose();
+                  onBack();
+                }}
+                style={({ pressed }) => [
+                  styles.floatingPill,
+                  { backgroundColor: pillBg },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="arrow-right"
+                  size={15}
+                  color={topIconColor}
+                />
+                <Text style={[styles.pillText, { color: colors.text }]}>رجوع</Text>
+              </Pressable>
+            )}
+          </ScrollView>
+
+          {/* فاصل خفيف جداً */}
+          <View style={[styles.divider, { backgroundColor: dividerBg }]} />
+
+          {/* شريط الشاشات الأفقي — بطاقات بيضاء ناعمة بدون ستروك أزرق */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -192,23 +221,23 @@ export default function QuickNavBar({
               return (
                 <Pressable
                   key={item.id}
-                  android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+                  android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}
                   onPress={() => {
                     onClose();
                     onSelect(item.id);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.chip,
                     {
-                      backgroundColor: isActive ? "#0B2545" : pillBg,
-                      borderColor: isActive ? "#F97316" : colors.border,
+                      backgroundColor: isActive ? activeChipBg : pillBg,
                     },
+                    pressed && styles.pressed,
                   ]}
                 >
                   <MaterialCommunityIcons
                     name={item.icon}
-                    size={16}
-                    color={isActive ? "#F97316" : colors.blue}
+                    size={17}
+                    color={isActive ? "#F97316" : softIconColor}
                   />
                   <Text
                     style={[
@@ -228,13 +257,39 @@ export default function QuickNavBar({
   );
 }
 
+const SOFT_SHADOW = Platform.select({
+  ios: {
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+  },
+  android: {
+    elevation: 2,
+  },
+  default: {},
+});
+
+const SHEET_SHADOW = Platform.select({
+  ios: {
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+  },
+  android: {
+    elevation: 8,
+  },
+  default: {},
+});
+
 const styles = StyleSheet.create({
   backdrop: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(11, 37, 69, 0.14)",
+    backgroundColor: "rgba(15, 23, 42, 0.16)",
     zIndex: 30,
   },
   barWrapper: {
@@ -243,61 +298,78 @@ const styles = StyleSheet.create({
     right: 10,
     zIndex: 35,
   },
-  rectBar: {
-    borderRadius: 14,
-    borderWidth: 1.2,
-    overflow: "hidden",
+  sheet: {
+    borderRadius: 24,
+    paddingBottom: 6,
+    ...SHEET_SHADOW,
   },
-  barHeader: {
+  handleWrap: {
+    alignItems: "center",
+    paddingTop: 9,
+    paddingBottom: 4,
+  },
+  handle: {
+    width: 34,
+    height: 4,
+    borderRadius: 2,
+  },
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderBottomWidth: 1,
     gap: 8,
   },
-  barHeaderBtns: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  miniBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  miniBtnText: {
-    fontSize: 11.5,
-    fontWeight: "800",
+  titlePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   currentLabel: {
-    fontSize: 11.5,
-    fontWeight: "700",
-    flex: 1,
+    fontSize: 12,
+    fontWeight: "800",
     textAlign: "right",
+  },
+  floatingPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    ...SOFT_SHADOW,
+  },
+  pillText: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 14,
+    marginVertical: 2,
   },
   chipsRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 8,
+    gap: 10,
   },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
+    gap: 7,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
+    borderRadius: 16,
+    ...SOFT_SHADOW,
   },
   chipText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: "800",
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.97 }],
   },
 });
