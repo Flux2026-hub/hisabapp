@@ -19,6 +19,7 @@ type Props = {
   onClose: () => void;
   onPrint?: () => void;
   onSharePdf?: () => void;
+  onWhatsApp?: () => void;
 };
 
 function fmtMoney(v: unknown, decimals = 2): string {
@@ -44,6 +45,7 @@ export default function InvoicePreviewModal({
   onClose,
   onPrint,
   onSharePdf,
+  onWhatsApp,
 }: Props) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [logoUri, setLogoUri] = useState<string | null>(null);
@@ -79,7 +81,9 @@ export default function InvoicePreviewModal({
   const partyTitle = data.type === "sales" ? "بيانات العميل" : "بيانات المورد";
   const dateStr = fmtDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;
-  const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
+  const paidAmt = data.paymentType === "credit" ? Math.max(0, Number(data.paidAmount || 0)) : 0;
+  const remainingAmt = Math.max(0, Number(data.total || 0) - paidAmt);
+  const paymentLabel = data.paymentType === "cash" ? "نقدي" : paidAmt > 0 ? "آجل (بدفعة مقدمة)" : "آجل";
   const discountAmt = Number(data.discountAmount || 0);
   const subtotalAmt =
     data.subtotal !== undefined && data.subtotal !== null
@@ -106,6 +110,11 @@ export default function InvoicePreviewModal({
             <Text style={styles.topSub}>{data.invoiceNo}</Text>
           </View>
           <View style={styles.topActions}>
+            {onWhatsApp && (
+              <Pressable onPress={onWhatsApp} style={[styles.topBtn, styles.topBtnGreen]}>
+                <Text style={styles.topBtnText}>واتساب</Text>
+              </Pressable>
+            )}
             {onSharePdf && (
               <Pressable onPress={onSharePdf} style={styles.topBtn}>
                 <Text style={styles.topBtnText}>📄 PDF</Text>
@@ -306,6 +315,22 @@ export default function InvoicePreviewModal({
                   </Text>
                 </View>
               </View>
+              {paidAmt > 0 && (
+                <>
+                  <View style={styles.totRow}>
+                    <Text style={[styles.totLbl, { color: "#059669" }]}>الدفعة المقدمة</Text>
+                    <Text style={[styles.totVal, { color: "#059669" }]}>
+                      {fmtMoney(paidAmt)} {symbol}
+                    </Text>
+                  </View>
+                  <View style={[styles.totRow, { borderBottomWidth: 0, backgroundColor: "#FFF7ED" }]}>
+                    <Text style={[styles.totLbl, { color: "#C2410C", fontWeight: "800" }]}>المتبقي آجل</Text>
+                    <Text style={[styles.totVal, { color: "#C2410C", fontWeight: "800" }]}>
+                      {fmtMoney(remainingAmt)} {symbol}
+                    </Text>
+                  </View>
+                </>
+              )}
             </View>
 
             {/* الملاحظات */}
@@ -372,6 +397,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 8,
   },
+  topBtnGreen: { backgroundColor: "#16A34A" },
   topBtnOrange: { backgroundColor: "#F97316" },
   topBtnClose: { backgroundColor: "#334155", paddingHorizontal: 12 },
   topBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },

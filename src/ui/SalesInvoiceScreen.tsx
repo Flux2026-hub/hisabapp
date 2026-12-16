@@ -11,6 +11,7 @@ import { useTheme } from "./ThemeContext";
 import SalesItemPicker from "./components/SalesItemPicker";
 import { sendTelegramMessage } from "../utils/telegram";
 import { postSalesInvoice, removeJournalPosting } from "../utils/accountingPostings";
+import { sendInvoiceViaWhatsApp } from "../utils/whatsapp";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const toLocalDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -39,6 +40,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
   const [customerSearch, setCustomerSearch] = useState("");
   const [currency, setCurrency] = useState<Row | null>(null);
   const [paymentType, setPaymentType] = useState<PaymentType>("cash");
+  const [paidAmountStr, setPaidAmountStr] = useState("");
   const [cashbox, setCashbox] = useState<Row | null>(null);
   const [notes, setNotes] = useState("");
   const [salesRep, setSalesRep] = useState<Row | null>(null);
@@ -101,13 +103,13 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
   };
 
   const loadItems = async () => {
-    const rows: any = await sqlite.getAllAsync("SELECT id, sku, name, unit, stock_quantity, average_cost FROM items WHERE item_type IN ('compound_finished','finished_product') ORDER BY name");
+    const rows: any = await sqlite.getAllAsync("SELECT id, sku, name, unit, stock_quantity, average_cost, COALESCE(retail_price, 0) as retail_price, COALESCE(wholesale_price, 0) as wholesale_price FROM items WHERE item_type IN ('compound_finished','finished_product') ORDER BY name");
     setItems(rows || []);
   };
 
   const loadHistory = async () => {
     try {
-      const rows: any = await sqlite.getAllAsync(`SELECT id, invoice_no, party_name, total, currency_code, payment_type, created_at FROM invoices WHERE invoice_type = 'sales' ORDER BY created_at DESC LIMIT 100`);
+      const rows: any = await sqlite.getAllAsync(`SELECT id, invoice_no, party_id, party_name, total, COALESCE(paid_amount, 0) as paid_amount, currency_code, payment_type, created_at FROM invoices WHERE invoice_type = 'sales' ORDER BY created_at DESC LIMIT 100`);
       setHistory(rows || []);
     } catch {}
   };
@@ -143,12 +145,26 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
     return currency?.isBase ? total : total * rate;
   }, [currency, total]);
   const commissionAmount = useMemo(() => { if (!salesRep) return 0; return total * ((Number(salesRep.commission_rate) || 0) / 100); }, [salesRep, total]);
+  const partialPaid = useMemo(() => {
+    if (paymentType !== "credit") return 0;
+    const v = Number(paidAmountStr);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  }, [paymentType, paidAmountStr]);
+  const remainingCredit = useMemo(() => Math.max(0, total - partialPaid), [total, partialPaid]);
+  const needsCashbox = paymentType === "cash" || partialPaid > 0;
 
-  const canSave = !!customer && !!currency && lines.length > 0 && total > 0 && (paymentType === "credit" || !!cashbox) && !saving;
+  const canSave =
+    !!customer &&
+    !!currency &&
+    lines.length > 0 &&
+    total > 0 &&
+    (!needsCashbox || !!cashbox) &&
+    (paymentType !== "credit" || partialPaid < total) &&
+    !saving;
 
   const buildCurrentInvoiceData = (invoiceNo: string): InvoicePrintData | null => {
     if (!customer || !currency) return null;
-    return { type: "sales", invoiceNo, createdAt: parseLocalDateMs(dateStr), partyLabel: "العميل", partyName: customer.name, partyPhone: customer.phone || undefined, currencyCode: currency.code, currencySymbol: currency.symbol || currency.code, exchangeRate: Number(currency.exchangeRate) || 1, isBase: !!currency.isBase, paymentType, cashboxName: cashbox?.name, lines: lines.map((l) => ({ itemName: l.itemName, itemSku: l.itemSku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice })), subtotal, discountType, discountValue: Number(discountValue) || 0, discountAmount, total, notes: notes.trim() || undefined };
+    return { type: "sales", invoiceNo, createdAt: parseLocalDateMs(dateStr), partyLabel: "العميل", partyName: customer.name, partyPhone: customer.phone || undefined, currencyCode: currency.code, currencySymbol: currency.symbol || currency.code, exchangeRate: Number(currency.exchangeRate) || 1, isBase: !!currency.isBase, paymentType, cashboxName: needsCashbox ? cashbox?.name : undefined, lines: lines.map((l) => ({ itemName: l.itemName, itemSku: l.itemSku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice })), subtotal, discountType, discountValue: Number(discountValue) || 0, discountAmount, total, paidAmount: paymentType === "credit" ? partialPaid : total, notes: notes.trim() || undefined };
   };
 
   const runInvoiceTemplate = async (
@@ -170,15 +186,47 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
     setTplPicker({ data, mode, fileName });
   };
 
-  const printInvoiceById = async (invoiceId: string, mode: "print" | "share" | "preview" = "print") => {
+  const printInvoiceById = async (invoiceId: string, mode: "print" | "share" | "preview" | "whatsapp" = "print") => {
     try {
       const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
+      if (!inv) return Alert.alert("خطأ", "الفاتورة غير موجودة");
       const invLines: any = await sqlite.getAllAsync(`SELECT l.*, i.name as item_name, i.sku as item_sku, i.unit as item_unit FROM invoice_lines l LEFT JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ?`, [invoiceId]);
       const cur: any = await sqlite.getFirstAsync("SELECT * FROM currencies WHERE code = ?", [inv.currency_code || ""]);
       let cashboxName; if (inv.cashbox_id) { const cb: any = await sqlite.getFirstAsync("SELECT name FROM cashboxes WHERE id = ?", [inv.cashbox_id]); cashboxName = cb?.name; }
-      let partyPhone: string | undefined; if (inv.party_id) { const cRow: any = await sqlite.getFirstAsync("SELECT phone FROM customers WHERE id = ?", [inv.party_id]); partyPhone = cRow?.phone || undefined; }
+      let partyPhone: string | undefined;
+      let partyBal: { yer?: number; sar?: number; base?: number } | null = null;
+      if (inv.party_id) {
+        const cRow: any = await sqlite.getFirstAsync("SELECT phone, balance, balance_yer, balance_sar FROM customers WHERE id = ?", [inv.party_id]);
+        partyPhone = cRow?.phone || undefined;
+        if (cRow) partyBal = { yer: Number(cRow.balance_yer || 0), sar: Number(cRow.balance_sar || 0), base: Number(cRow.balance || 0) };
+      }
 
-      const data: InvoicePrintData = { type: "sales", invoiceNo: inv.invoice_no, createdAt: inv.created_at, partyLabel: "العميل", partyName: inv.party_name || "", partyPhone, currencyCode: inv.currency_code || "YER", currencySymbol: cur?.symbol || inv.currency_code || "YER", exchangeRate: Number(inv.exchange_rate) || 1, isBase: !!(cur?.is_base ?? cur?.isBase), paymentType: (inv.payment_type as "cash" | "credit") || "cash", cashboxName, lines: (invLines || []).map((l: any) => ({ itemName: l.item_name || l.description || "—", itemSku: l.item_sku || "", unit: l.item_unit || "", quantity: Number(l.quantity) || 0, unitPrice: Number(l.unit_price) || 0 })), subtotal: Number(inv.subtotal) || Number(inv.total) || 0, discountType: inv.discount_type || null, discountValue: Number(inv.discount_value) || 0, discountAmount: Number(inv.discount_amount) || 0, total: Number(inv.total) || 0, notes: inv.notes || undefined };
+      const data: InvoicePrintData = {
+        type: "sales",
+        invoiceNo: inv.invoice_no,
+        createdAt: inv.created_at,
+        partyLabel: "العميل",
+        partyName: inv.party_name || "",
+        partyPhone,
+        currencyCode: inv.currency_code || "YER",
+        currencySymbol: cur?.symbol || inv.currency_code || "YER",
+        exchangeRate: Number(inv.exchange_rate) || 1,
+        isBase: !!(cur?.is_base ?? cur?.isBase),
+        paymentType: (inv.payment_type as "cash" | "credit") || "cash",
+        cashboxName,
+        lines: (invLines || []).map((l: any) => ({ itemName: l.item_name || l.description || "—", itemSku: l.item_sku || "", unit: l.item_unit || "", quantity: Number(l.quantity) || 0, unitPrice: Number(l.unit_price) || 0 })),
+        subtotal: Number(inv.subtotal) || Number(inv.total) || 0,
+        discountType: inv.discount_type || null,
+        discountValue: Number(inv.discount_value) || 0,
+        discountAmount: Number(inv.discount_amount) || 0,
+        total: Number(inv.total) || 0,
+        paidAmount: Number(inv.paid_amount) || 0,
+        notes: inv.notes || undefined,
+      };
+      if (mode === "whatsapp") {
+        await sendInvoiceViaWhatsApp(data, partyBal);
+        return;
+      }
       if (mode === "preview") { setPreviewInvoice(data); return; }
       chooseInvoiceTemplate(data, mode, `فاتورة-${data.invoiceNo}.pdf`);
       setSelectedInvoice(null);
@@ -197,10 +245,19 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
       await sqlite.runAsync("DELETE FROM stock_movements WHERE source_type = 'sales_invoice' AND source_id = ?", [invoiceId]);
 
       const cur: any = await sqlite.getFirstAsync("SELECT is_base FROM currencies WHERE code = ?", [inv.currency_code || "YER"]);
-      const baseAmount = (cur?.is_base ?? cur?.isBase) ? Number(inv.total) : Number(inv.total) * (Number(inv.exchange_rate) || 1);
+      const isCurBase = !!(cur?.is_base ?? cur?.isBase);
+      const invTotal = Number(inv.total) || 0;
+      const invRate = Number(inv.exchange_rate) || 1;
+      const oldPaid = inv.payment_type === "cash" ? invTotal : Math.max(0, Math.min(invTotal, Number(inv.paid_amount) || 0));
+      const oldRem = Math.max(0, invTotal - oldPaid);
+      const oldRemBase = isCurBase ? oldRem : oldRem * invRate;
 
-      if (inv.payment_type === "credit" && inv.party_id) await updateCustomerBalance(inv.party_id, inv.currency_code, -baseAmount, -(Number(inv.total) || 0));
-        if (inv.payment_type === "cash" && inv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [Number(inv.total) || 0, inv.cashbox_id]);
+      if (inv.payment_type === "credit" && inv.party_id && oldRem > 0) {
+        await updateCustomerBalance(inv.party_id, inv.currency_code, -oldRemBase, -oldRem);
+      }
+      if (inv.cashbox_id && oldPaid > 0) {
+        await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [oldPaid, inv.cashbox_id]);
+      }
 
       await sqlite.runAsync("DELETE FROM invoice_lines WHERE invoice_id = ?", [invoiceId]);
       await sqlite.runAsync("DELETE FROM invoices WHERE id = ?", [invoiceId]);
@@ -236,6 +293,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
         setNotes(inv.notes || "");
         if (oldSalesRep) setSalesRep(oldSalesRep); else setSalesRep(null);
         setPaymentType((inv.payment_type as PaymentType) || "cash");
+        setPaidAmountStr(inv.payment_type === "credit" && Number(inv.paid_amount) > 0 ? String(inv.paid_amount) : "");
 
         if (inv.discount_type) { setDiscountType(inv.discount_type); setDiscountValue(String(inv.discount_value || "")); } else { setDiscountType("percent"); setDiscountValue(""); }
 
@@ -247,7 +305,11 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
 
   const save = () => {
     if (!canSave || !customer || !currency) return;
-    Alert.alert("تأكيد الحفظ", `فاتورة مبيعات بمبلغ ${total.toFixed(2)} ${currency.symbol || currency.code}\nالعميل: ${customer.name}`, [{ text: "إلغاء", style: "cancel" }, { text: "حفظ", onPress: doSave }]);
+    const sym = currency.symbol || currency.code;
+    const extra = paymentType === "credit" && partialPaid > 0
+      ? `\nالدفعة المقدمة: ${partialPaid.toFixed(2)} ${sym}\nالمتبقي آجل: ${remainingCredit.toFixed(2)} ${sym}`
+      : "";
+    Alert.alert("تأكيد الحفظ", `فاتورة مبيعات بمبلغ ${total.toFixed(2)} ${sym}\nالعميل: ${customer.name}${extra}`, [{ text: "إلغاء", style: "cancel" }, { text: "حفظ", onPress: doSave }]);
   };
 
 
@@ -287,9 +349,21 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
       const rate = Number(currency.exchangeRate) || 1;
       const isBase = !!currency.isBase;
       const baseAmount = isBase ? total : total * rate;
-        if (paymentType === "cash" && cashbox && cashbox.currency_code && String(cashbox.currency_code) !== String(currency.code)) {
-          throw new Error(`عملة الصندوق (${cashbox.currency_code}) لا تطابق عملة الفاتورة (${currency.code})`);
-        }
+      const effectivePaid = paymentType === "cash" ? total : partialPaid;
+      const effectiveRemaining = Math.max(0, total - effectivePaid);
+      const paidBase = isBase ? effectivePaid : effectivePaid * rate;
+      const remainingBase = Math.max(0, baseAmount - paidBase);
+      const effectiveCashboxId = (paymentType === "cash" || effectivePaid > 0) && cashbox ? cashbox.id : null;
+
+      if (paymentType === "credit" && effectivePaid >= total) {
+        throw new Error("الدفعة المقدمة تساوي أو تتجاوز إجمالي الفاتورة؛ اختر الدفع النقدي بدلاً من الآجل");
+      }
+      if ((paymentType === "cash" || effectivePaid > 0) && !cashbox) {
+        throw new Error("يرجى اختيار الصندوق المستلم للمبلغ");
+      }
+      if ((paymentType === "cash" || effectivePaid > 0) && cashbox && cashbox.currency_code && String(cashbox.currency_code) !== String(currency.code)) {
+        throw new Error(`عملة الصندوق (${cashbox.currency_code}) لا تطابق عملة الفاتورة (${currency.code})`);
+      }
 
       if (!currentInvoiceId) {
         currentInvoiceId = newId();
@@ -305,7 +379,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
         const nextNum = maxNum + 1;
         currentInvoiceNo = `${prefix}-${String(nextNum).padStart(3, "0")}`;
 
-        await sqlite.runAsync(`INSERT INTO invoices (id, invoice_no, invoice_type, party_id, party_name, status, subtotal, tax, total, created_at, currency_code, exchange_rate, payment_type, cashbox_id, sales_rep_id, sales_rep_name, commission_rate, commission_amount, discount_type, discount_value, discount_amount, notes) VALUES (?, ?, 'sales', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [currentInvoiceId, currentInvoiceNo, customer.id, customer.name, paymentType === "cash" ? "paid" : "posted", subtotal, total, finalDate, currency.code, rate, paymentType, paymentType === "cash" && cashbox ? cashbox.id : null, salesRep?.id || null, salesRep?.name || null, salesRep ? Number(salesRep.commission_rate) : 0, salesRep ? commissionAmount : 0, discountAmount > 0 ? discountType : null, discountAmount > 0 ? Number(discountValue) : 0, discountAmount, notes.trim() || null]);
+        await sqlite.runAsync(`INSERT INTO invoices (id, invoice_no, invoice_type, party_id, party_name, status, subtotal, tax, total, created_at, currency_code, exchange_rate, payment_type, cashbox_id, sales_rep_id, sales_rep_name, commission_rate, commission_amount, discount_type, discount_value, discount_amount, notes, paid_amount) VALUES (?, ?, 'sales', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [currentInvoiceId, currentInvoiceNo, customer.id, customer.name, paymentType === "cash" ? "paid" : "posted", subtotal, total, finalDate, currency.code, rate, paymentType, effectiveCashboxId, salesRep?.id || null, salesRep?.name || null, salesRep ? Number(salesRep.commission_rate) : 0, salesRep ? commissionAmount : 0, discountAmount > 0 ? discountType : null, discountAmount > 0 ? Number(discountValue) : 0, discountAmount, notes.trim() || null, effectivePaid]);
       } else {
         const retCheck: any = await sqlite.getFirstAsync("SELECT COUNT(*) as cnt FROM sales_returns WHERE invoice_id = ?", [currentInvoiceId]);
         if ((Number(retCheck?.cnt) || 0) > 0) throw new Error("لا يمكن تعديل الفاتورة لوجود مرتجعات مبيعات مرتبطة بها");
@@ -316,15 +390,22 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
 
         const baseCur = currencies.find(c => c.isBase);
         const oldRate = Number(oldInv.exchange_rate) || 1;
-        const oldBaseAmount = oldInv.currency_code === baseCur?.code ? Number(oldInv.total) : Number(oldInv.total) * oldRate;
+        const oldTotal = Number(oldInv.total) || 0;
+        const oldPaid = oldInv.payment_type === "cash" ? oldTotal : Math.max(0, Math.min(oldTotal, Number(oldInv.paid_amount) || 0));
+        const oldRem = Math.max(0, oldTotal - oldPaid);
+        const oldRemBase = oldInv.currency_code === baseCur?.code ? oldRem : oldRem * oldRate;
 
-        if (oldInv.payment_type === "credit" && oldInv.party_id) await updateCustomerBalance(oldInv.party_id, oldInv.currency_code, -oldBaseAmount, -(Number(oldInv.total) || 0));
-          else if (oldInv.payment_type === "cash" && oldInv.cashbox_id) await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [Number(oldInv.total) || 0, oldInv.cashbox_id]);
+        if (oldInv.payment_type === "credit" && oldInv.party_id && oldRem > 0) {
+          await updateCustomerBalance(oldInv.party_id, oldInv.currency_code, -oldRemBase, -oldRem);
+        }
+        if (oldInv.cashbox_id && oldPaid > 0) {
+          await sqlite.runAsync("UPDATE cashboxes SET balance = balance - ? WHERE id = ?", [oldPaid, oldInv.cashbox_id]);
+        }
 
         await sqlite.runAsync("DELETE FROM invoice_lines WHERE invoice_id = ?", [currentInvoiceId]);
         await sqlite.runAsync("DELETE FROM stock_movements WHERE source_type = 'sales_invoice' AND source_id = ?", [currentInvoiceId]);
 
-        await sqlite.runAsync(`UPDATE invoices SET party_id=?, party_name=?, status=?, subtotal=?, total=?, created_at=?, currency_code=?, exchange_rate=?, payment_type=?, cashbox_id=?, sales_rep_id=?, sales_rep_name=?, commission_rate=?, commission_amount=?, discount_type=?, discount_value=?, discount_amount=?, notes=? WHERE id=?`, [customer.id, customer.name, paymentType === "cash" ? "paid" : "posted", subtotal, total, finalDate, currency.code, rate, paymentType, paymentType === "cash" && cashbox ? cashbox.id : null, salesRep?.id || null, salesRep?.name || null, salesRep ? Number(salesRep.commission_rate) : 0, salesRep ? commissionAmount : 0, discountAmount > 0 ? discountType : null, discountAmount > 0 ? Number(discountValue) : 0, discountAmount, notes.trim() || null, currentInvoiceId]);
+        await sqlite.runAsync(`UPDATE invoices SET party_id=?, party_name=?, status=?, subtotal=?, total=?, created_at=?, currency_code=?, exchange_rate=?, payment_type=?, cashbox_id=?, sales_rep_id=?, sales_rep_name=?, commission_rate=?, commission_amount=?, discount_type=?, discount_value=?, discount_amount=?, notes=?, paid_amount=? WHERE id=?`, [customer.id, customer.name, paymentType === "cash" ? "paid" : "posted", subtotal, total, finalDate, currency.code, rate, paymentType, effectiveCashboxId, salesRep?.id || null, salesRep?.name || null, salesRep ? Number(salesRep.commission_rate) : 0, salesRep ? commissionAmount : 0, discountAmount > 0 ? discountType : null, discountAmount > 0 ? Number(discountValue) : 0, discountAmount, notes.trim() || null, effectivePaid, currentInvoiceId]);
       }
 
       let totalCost = 0;
@@ -339,17 +420,35 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
         await sqlite.runAsync(`INSERT INTO stock_movements (id, source_type, source_id, item_id, warehouse_id, movement_type, quantity_in, quantity_out, planned_quantity, waste_quantity, unit_cost, created_at) VALUES (?, 'sales_invoice', ?, ?, 'wh-final', 'sale_out', 0, ?, 0, 0, ?, ?)`, [newId(), currentInvoiceId, l.itemId, l.quantity, costAtSale, finalDate]);
       }
 
-      if (paymentType === "credit") await updateCustomerBalance(customer.id, currency.code, baseAmount, total);
-        else if (cashbox) await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [total, cashbox.id]);
+      if (paymentType === "credit" && effectiveRemaining > 0) {
+        await updateCustomerBalance(customer.id, currency.code, remainingBase, effectiveRemaining);
+      }
+      if (effectiveCashboxId && effectivePaid > 0) {
+        await sqlite.runAsync("UPDATE cashboxes SET balance = balance + ? WHERE id = ?", [effectivePaid, effectiveCashboxId]);
+      }
 
       const commissionBase = salesRep && commissionAmount > 0 ? (isBase ? commissionAmount : commissionAmount * rate) : 0;
-      await postSalesInvoice(currentInvoiceId, paymentType === "credit" ? customer.id : null, paymentType === "cash" && cashbox ? cashbox.id : null, baseAmount, finalDate, totalCost, commissionBase);
+      await postSalesInvoice(
+        currentInvoiceId,
+        paymentType === "credit" ? customer.id : null,
+        effectiveCashboxId,
+        baseAmount,
+        finalDate,
+        totalCost,
+        commissionBase,
+        paymentType === "credit" ? paidBase : 0,
+      );
       });
 
       const currentData = buildCurrentInvoiceData(currentInvoiceNo || "—");
-      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [{ text: "طباعة", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "print", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "مشاركة PDF", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "share", `فاتورة-${currentInvoiceNo}.pdf`); } }, { text: "لاحقاً", style: "cancel" }]);
+      Alert.alert("تم الحفظ بنجاح", `رقم الفاتورة: ${currentInvoiceNo}`, [
+        { text: "واتساب", onPress: () => { if (currentData) void sendInvoiceViaWhatsApp(currentData); } },
+        { text: "طباعة", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "print", `فاتورة-${currentInvoiceNo}.pdf`); } },
+        { text: "مشاركة PDF", onPress: () => { if (currentData) chooseInvoiceTemplate(currentData, "share", `فاتورة-${currentInvoiceNo}.pdf`); } },
+        { text: "لاحقاً", style: "cancel" },
+      ]);
 
-      setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); setSalesRep(null); setDiscountValue(""); setDiscountType("percent"); setEditingId(null); setEditingNo(null); setDateStr(todayLocal()); if (paymentType === "cash") setCashbox(null);
+      setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); setSalesRep(null); setDiscountValue(""); setDiscountType("percent"); setPaidAmountStr(""); setEditingId(null); setEditingNo(null); setDateStr(todayLocal()); if (paymentType === "cash") setCashbox(null);
       sendAutoAlerts(total, currency.symbol || currency.code, lines, currentInvoiceNo || "جديدة").catch(console.error);
       await loadItems(); await loadHistory(); await loadCustomersAndCashboxes();
     } catch (e) { Alert.alert("تعذر الحفظ", String(e)); } finally { setSaving(false); }
@@ -416,11 +515,49 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.typeBtn, { backgroundColor: colors.surface, borderColor: colors.border }, paymentType === "credit" && { backgroundColor: colors.blue, borderColor: colors.blue }]} onPress={() => setPaymentType("credit")}><Text style={[styles.typeText, { color: colors.text }, paymentType === "credit" && { color: "#fff" }]}>أجل</Text></Pressable>
         </View>
 
-        {paymentType === "cash" && (
+        {paymentType === "credit" && (
           <>
-            <Text style={[styles.label, { color: colors.textMuted }]}>الصندوق المستلم</Text>
-            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.picker, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => setShowCashboxPicker((v) => !v)}><Text style={[styles.pickerText, { color: colors.text }]}>{cashbox ? cashbox.name : "اختر الصندوق"}</Text><Text style={[styles.pickerArrow, { color: colors.textMuted }]}>▼</Text></Pressable>
-            {showCashboxPicker && (<ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">{cashboxes.map((c) => (<Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setCashbox(c); setShowCashboxPicker(false); }}><Text style={[styles.suggestName, { color: colors.text }]}>{c.name}</Text></Pressable>))}</ScrollView>)}
+            <Text style={[styles.label, { color: colors.textMuted }]}>دفعة مقدمة مستلمة الآن (اختياري · {symbol})</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
+              value={paidAmountStr}
+              onChangeText={setPaidAmountStr}
+              keyboardType="decimal-pad"
+              textAlign="right"
+              placeholder="0 (اتركه فارغاً إذا كانت الفاتورة آجلة بالكامل)"
+              placeholderTextColor={colors.textMuted}
+            />
+            {partialPaid > 0 && (
+              <View style={[styles.partialHint, { backgroundColor: colors.isDark ? "#1E293B" : "#FFF7ED", borderColor: colors.border }]}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: partialPaid >= total ? colors.danger : colors.orange, textAlign: "right" }}>
+                  {partialPaid >= total
+                    ? "⚠️ المبلغ المدفوع يساوي أو يتجاوز الإجمالي — اختر الدفع النقدي"
+                    : `المدفوع الآن: ${partialPaid.toFixed(2)} ${symbol} · المتبقي آجل على العميل: ${remainingCredit.toFixed(2)} ${symbol}`}
+                </Text>
+              </View>
+            )}
+          </>
+        )}
+
+        {needsCashbox && (
+          <>
+            <Text style={[styles.label, { color: colors.textMuted }]}>
+              {paymentType === "credit" ? "الصندوق المستلم للدفعة المقدمة" : "الصندوق المستلم"}
+            </Text>
+            <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.picker, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => setShowCashboxPicker((v) => !v)}>
+              <Text style={[styles.pickerText, { color: colors.text }]}>{cashbox ? `${cashbox.name} (${cashbox.currency_code || "YER"})` : "اختر الصندوق"}</Text>
+              <Text style={[styles.pickerArrow, { color: colors.textMuted }]}>▼</Text>
+            </Pressable>
+            {showCashboxPicker && (
+              <ScrollView style={[styles.suggestBox, { maxHeight: 200, backgroundColor: colors.surface, borderColor: colors.border }]} nestedScrollEnabled keyboardShouldPersistTaps="always">
+                {cashboxes.map((c) => (
+                  <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} key={c.id} style={[styles.suggestItem, { borderBottomColor: colors.bg }]} onPress={() => { setCashbox(c); setShowCashboxPicker(false); }}>
+                    <Text style={[styles.suggestName, { color: colors.text }]}>{c.name}</Text>
+                    <Text style={[styles.suggestMeta, { color: colors.textMuted }]}>{c.currency_code || "YER"} · الرصيد: {Number(c.balance || 0).toFixed(2)}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
           </>
         )}
 
@@ -434,7 +571,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
           ))}
         </View>
 
-        <SalesItemPicker items={items} onAddLine={handleAddLine} />
+        <SalesItemPicker items={items} currency={currency} onAddLine={handleAddLine} />
 
         <Text style={[styles.label, { color: colors.textMuted }]}>مندوب المبيعات (اختياري)</Text>
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.picker, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => setShowSalesRepPicker((v) => !v)}><Text style={[styles.pickerText, { color: colors.text }]}>{salesRep ? salesRep.name : "بدون مندوب"}</Text><Text style={[styles.pickerArrow, { color: colors.textMuted }]}>▼</Text></Pressable>
@@ -468,7 +605,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
         <TextInput style={[styles.input, { minHeight: 60, backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={notes} onChangeText={setNotes} textAlign="right" multiline placeholder="ملاحظات الفاتورة" />
 
         <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.primary, { marginTop: 16, backgroundColor: colors.orange }, (!canSave || saving) && styles.disabled]} onPress={save} disabled={!canSave || saving}><Text style={styles.primaryText}>{saving ? "جارٍ الحفظ..." : (editingId ? "تحديث الفاتورة" : "حفظ الفاتورة")}</Text></Pressable>
-        {editingId && <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.cancel, { borderColor: colors.border }]} onPress={() => { setEditingId(null); setEditingNo(null); setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); }}><Text style={[styles.cancelText, { color: colors.text }]}>إلغاء التعديل</Text></Pressable>}
+        {editingId && <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.cancel, { borderColor: colors.border }]} onPress={() => { setEditingId(null); setEditingNo(null); setCustomer(null); setCustomerSearch(""); setLines([]); setNotes(""); setPaidAmountStr(""); }}><Text style={[styles.cancelText, { color: colors.text }]}>إلغاء التعديل</Text></Pressable>}
 
         <Text style={[styles.sectionTitle, { color: colors.text, textAlign: "right" }]}>سجل فواتير المبيعات ({filteredHistory.length})</Text>
 
@@ -499,6 +636,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
           <View style={styles.list}>
             {filteredHistory.map((h) => {
               const isCash = h.payment_type === "cash";
+              const paidVal = !isCash ? Number(h.paid_amount || 0) : 0;
               return (
                 <View key={h.id} style={[styles.histCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <Pressable onPress={() => printInvoiceById(h.id, "preview")} style={styles.histTop}>
@@ -506,15 +644,26 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
                       <View style={styles.histTitleLine}>
                         <Text style={[styles.histName, { color: colors.text }]}>{h.party_name || "—"}</Text>
                         <View style={[styles.srcBadge, { backgroundColor: isCash ? (colors.isDark ? "#1E3A5F" : "#F2F5F8") : (colors.isDark ? "#7C2D12" : "#FFF7ED") }]}>
-                          <Text style={[styles.srcBadgeText, { color: isCash ? colors.blue : colors.orange }]}>{isCash ? "نقدي" : "آجل"}</Text>
+                          <Text style={[styles.srcBadgeText, { color: isCash ? colors.blue : colors.orange }]}>{isCash ? "نقدي" : paidVal > 0 ? "آجل + دفعة" : "آجل"}</Text>
                         </View>
                       </View>
-                      <Text style={[styles.histMeta, { color: colors.textMuted }]}>{h.invoice_no} · {fmtHistDate(Number(h.created_at))}</Text>
+                      <Text style={[styles.histMeta, { color: colors.textMuted }]}>
+                        {h.invoice_no} · {fmtHistDate(Number(h.created_at))}
+                        {paidVal > 0 ? ` · مدفوع ${fmtHistMoney(paidVal)}` : ""}
+                      </Text>
                     </View>
                     <Text style={[styles.histAmount, { color: colors.blue }]}>{fmtHistMoney(Number(h.total) || 0)} {h.currency_code || "YER"}</Text>
                   </Pressable>
 
                   <View style={[styles.histActionsBar, { borderTopColor: colors.isDark ? "rgba(148,163,184,0.16)" : "#EEF2F7" }]}>
+                    <Pressable
+                      android_ripple={{ color: "rgba(22,163,74,0.16)", borderless: true }}
+                      accessibilityLabel="إرسال عبر واتساب"
+                      onPress={() => printInvoiceById(h.id, "whatsapp")}
+                      style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
+                    >
+                      <MaterialCommunityIcons name="whatsapp" size={19} color={colors.isDark ? "#4ADE80" : "#16A34A"} />
+                    </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
                       accessibilityLabel="استعراض الفاتورة"
@@ -669,6 +818,10 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
           setPreviewInvoice(null);
           chooseInvoiceTemplate(d, "share", `فاتورة-${d.invoiceNo}.pdf`);
         }}
+        onWhatsApp={() => {
+          if (!previewInvoice) return;
+          void sendInvoiceViaWhatsApp(previewInvoice);
+        }}
       />
 
     </KeyboardAvoidingView>
@@ -708,6 +861,7 @@ const styles = StyleSheet.create({
   summaryValue: { fontWeight: "700", fontSize: 13 },
   invoiceMetaCard: { marginTop: 12, padding: 12, borderRadius: 10, borderWidth: 1 },
   baseTotalRow: { marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#D6E3F8" },
+  partialHint: { marginTop: 6, padding: 10, borderRadius: 8, borderWidth: 1 },
   totalBox: { marginTop: 16, padding: 14, borderRadius: 10, flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center" },
   totalLabel: { fontWeight: "700", fontSize: 14 },
   totalValue: { fontWeight: "800", fontSize: 18 },

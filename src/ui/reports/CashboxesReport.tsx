@@ -204,9 +204,15 @@ export default function CashboxesReport({ onBack }: { onBack: () => void }) {
         ),
         sqlite.getAllAsync(
           `SELECT COALESCE(NULLIF(currency_code,''), ?) currency_code,
-                  COALESCE(SUM(CASE WHEN invoice_type='sales' THEN total ELSE -total END), 0) total
+                  COALESCE(SUM(
+                    CASE WHEN invoice_type='sales'
+                      THEN CASE WHEN payment_type='cash' THEN total ELSE COALESCE(paid_amount, 0) END
+                      ELSE -(CASE WHEN payment_type='cash' THEN total ELSE COALESCE(paid_amount, 0) END)
+                    END
+                  ), 0) total
            FROM invoices
-           WHERE cashbox_id = ? AND payment_type = 'cash'
+           WHERE cashbox_id = ?
+             AND (payment_type = 'cash' OR COALESCE(paid_amount, 0) > 0)
              AND COALESCE(status,'posted') NOT IN ('cancelled','draft')
              AND created_at < ?
            GROUP BY COALESCE(NULLIF(currency_code,''), ?)`,
@@ -245,11 +251,16 @@ export default function CashboxesReport({ onBack }: { onBack: () => void }) {
           [fallback, box.id, start, end]
         ),
         sqlite.getAllAsync(
-          `SELECT id, 'invoice' kind, invoice_no ref, total amount, invoice_type, party_name, '' description, created_at,
+          `SELECT id, 'invoice' kind, invoice_no ref,
+                  CASE WHEN payment_type='cash' THEN total ELSE COALESCE(paid_amount, 0) END amount,
+                  invoice_type, payment_type, party_name,
+                  CASE WHEN payment_type <> 'cash' AND COALESCE(paid_amount, 0) > 0 THEN 'دفعة مقدمة على فاتورة آجلة' ELSE '' END description,
+                  created_at,
                   COALESCE(NULLIF(currency_code,''), ?) currency_code,
                   CASE WHEN invoice_type='sales' THEN 'sales_invoice' ELSE 'purchase_invoice' END source_type, id source_id
            FROM invoices
-           WHERE cashbox_id = ? AND payment_type = 'cash'
+           WHERE cashbox_id = ?
+             AND (payment_type = 'cash' OR COALESCE(paid_amount, 0) > 0)
              AND COALESCE(status,'posted') NOT IN ('cancelled','draft')
              AND created_at >= ? AND created_at < ?`,
           [fallback, box.id, start, end]
@@ -342,12 +353,13 @@ export default function CashboxesReport({ onBack }: { onBack: () => void }) {
             desc = "سند صرف";
           }
         } else if (m.kind === "invoice") {
+          const isPartial = m.payment_type && m.payment_type !== "cash";
           if (m.invoice_type === "sales") {
             inAmt = num(m.amount);
-            desc = "مبيعات نقدية";
+            desc = isPartial ? "دفعة مقدمة (مبيعات)" : "مبيعات نقدية";
           } else {
             outAmt = num(m.amount);
-            desc = "مشتريات نقدية";
+            desc = isPartial ? "دفعة مقدمة (مشتريات)" : "مشتريات نقدية";
           }
         } else if (m.kind === "sales_return") {
           outAmt = num(m.amount);

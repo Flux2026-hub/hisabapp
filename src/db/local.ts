@@ -101,6 +101,9 @@ export async function initializeLocalDatabase() {
     "ALTER TABLE vouchers ADD COLUMN party_exchange_rate REAL DEFAULT 1",
     "ALTER TABLE customers ADD COLUMN updated_at INTEGER",
     "ALTER TABLE suppliers ADD COLUMN updated_at INTEGER",
+    "ALTER TABLE items ADD COLUMN retail_price REAL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN wholesale_price REAL DEFAULT 0",
+    "ALTER TABLE invoices ADD COLUMN paid_amount REAL DEFAULT 0",
   ]) {
     try {
       await sqlite.execAsync(migration);

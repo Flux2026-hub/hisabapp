@@ -5,7 +5,9 @@ import ReportHeader from "./components/ReportHeader";
 import ReportSummary from "./components/ReportSummary";
 import DateRangePicker from "./components/DateRangePicker";
 import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "../ThemeContext";
+import { sendStatementSummaryViaWhatsApp } from "../../utils/whatsapp";
 import {
   buildCsv,
   buildReportPdfHtml,
@@ -102,7 +104,8 @@ export default function CustomersReport({ onBack, initialCustomerId, targetNonce
 
       const [invBefore, vouBefore, retBefore, jeBefore, inv, vou, ret, je]: any[] = await Promise.all([
         sqlite.getAllAsync(
-          `SELECT COALESCE(NULLIF(currency_code,''), ?) currency, COALESCE(SUM(total), 0) amount
+          `SELECT COALESCE(NULLIF(currency_code,''), ?) currency,
+                  COALESCE(SUM(CASE WHEN total - COALESCE(paid_amount, 0) > 0 THEN total - COALESCE(paid_amount, 0) ELSE 0 END), 0) amount
            FROM invoices
            WHERE party_id = ? AND invoice_type = 'sales'
              AND COALESCE(payment_type, 'credit') <> 'cash'
@@ -142,7 +145,9 @@ export default function CustomersReport({ onBack, initialCustomerId, targetNonce
           [curBase, customer.id, s, curBase]
         ),
         sqlite.getAllAsync(
-          `SELECT id, 'invoice' kind, invoice_no ref, total amount, '' note,
+          `SELECT id, 'invoice' kind, invoice_no ref,
+                  CASE WHEN total - COALESCE(paid_amount, 0) > 0 THEN total - COALESCE(paid_amount, 0) ELSE 0 END amount,
+                  CASE WHEN COALESCE(paid_amount, 0) > 0 THEN ('إجمالي ' || printf('%.2f', total) || ' · دفعة مقدمة ' || printf('%.2f', paid_amount)) ELSE '' END note,
                   COALESCE(NULLIF(currency_code,''), ?) currency, created_at
            FROM invoices
            WHERE party_id = ? AND invoice_type = 'sales'
@@ -542,6 +547,35 @@ export default function CustomersReport({ onBack, initialCustomerId, targetNonce
         </>
       ) : (
         <>
+          <Pressable
+            onPress={() =>
+              void sendStatementSummaryViaWhatsApp({
+                kind: "customer",
+                name: selected.name,
+                phone: selected.phone,
+                from,
+                to,
+                totals,
+              })
+            }
+            style={{
+              flexDirection: "row-reverse",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              backgroundColor: colors.isDark ? "#064E3B" : "#DCFCE7",
+              borderWidth: 1,
+              borderColor: colors.isDark ? "#059669" : "#86EFAC",
+              borderRadius: 10,
+              paddingVertical: 9,
+              marginBottom: 8,
+            }}
+          >
+            <MaterialCommunityIcons name="whatsapp" size={18} color={colors.isDark ? "#4ADE80" : "#15803D"} />
+            <Text style={{ fontSize: 13, fontWeight: "800", color: colors.isDark ? "#4ADE80" : "#15803D" }}>
+              إرسال ملخص الكشف عبر واتساب
+            </Text>
+          </Pressable>
           <ReportSummary
             items={
               totals.length > 0

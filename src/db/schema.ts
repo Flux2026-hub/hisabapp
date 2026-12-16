@@ -8,6 +8,8 @@ export const items = sqliteTable("items", {
   unit: text("unit").notNull(),
   stockQuantity: real("stock_quantity").notNull().default(0),
   averageCost: real("average_cost").notNull().default(0),
+  retailPrice: real("retail_price").notNull().default(0),
+  wholesalePrice: real("wholesale_price").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 

@@ -273,6 +273,7 @@ export type InvoicePrintData = {
   discountValue?: number;
   discountAmount?: number;
   total: number;
+  paidAmount?: number;
   notes?: string;
   template?: InvoiceTemplate;
 };
@@ -285,7 +286,9 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
   const s = await getSettings();
   const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : (s.purchaseInvoiceHeaderTitle?.trim() || "فاتورة مشتريات");
   const dateStr = fmtDocDate(data.createdAt);
-  const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
+  const paidAmtClassic = data.paymentType === "credit" ? Math.max(0, Number(data.paidAmount || 0)) : 0;
+  const remainingClassic = Math.max(0, Number(data.total || 0) - paidAmtClassic);
+  const paymentLabel = data.paymentType === "cash" ? "نقدي" : paidAmtClassic > 0 ? "آجل (بدفعة مقدمة)" : "آجل";
   const paymentClass = data.paymentType === "cash" ? "badge-cash" : "badge-credit";
   const symbol = data.currencySymbol || data.currencyCode;
 
@@ -363,6 +366,15 @@ export async function buildInvoiceHtml(data: InvoicePrintData): Promise<string> 
           <span>الإجمالي النهائي</span>
           <span>${fmtMoney(data.total)} ${escHtml(symbol)}</span>
         </div>
+        ${paidAmtClassic > 0 ? `
+        <div class="total-row" style="color:#059669;font-weight:700;">
+          <span>الدفعة المقدمة</span>
+          <span>${fmtMoney(paidAmtClassic)} ${escHtml(symbol)}</span>
+        </div>
+        <div class="total-row" style="color:#C2410C;font-weight:800;border-bottom:none;">
+          <span>المتبقي آجل</span>
+          <span>${fmtMoney(remainingClassic)} ${escHtml(symbol)}</span>
+        </div>` : ""}
       </div>
     </div>
 
@@ -487,7 +499,9 @@ async function buildThermal80InvoiceHtml(data: InvoicePrintData): Promise<string
   const docTitle = data.type === "sales" ? (s.invoiceHeaderTitle?.trim() || "فاتورة مبيعات") : (s.purchaseInvoiceHeaderTitle?.trim() || "فاتورة مشتريات");
   const dateStr = fmtDocDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;
-  const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
+  const paidAmtThermal = data.paymentType === "credit" ? Math.max(0, Number(data.paidAmount || 0)) : 0;
+  const remainingThermal = Math.max(0, Number(data.total || 0) - paidAmtThermal);
+  const paymentLabel = data.paymentType === "cash" ? "نقدي" : paidAmtThermal > 0 ? "آجل (دفعة مقدمة)" : "آجل";
   const discountAmt = Number(data.discountAmount || 0);
   const subtotalAmt =
     data.subtotal !== undefined && data.subtotal !== null
@@ -604,6 +618,9 @@ async function buildThermal80InvoiceHtml(data: InvoicePrintData): Promise<string
         <td>الإجمالي النهائي</td>
         <td style="text-align:left;">${fmtMoney(data.total)} ${escHtml(symbol)}</td>
       </tr>
+      ${paidAmtThermal > 0 ? `
+      <tr><td>الدفعة المقدمة</td><td style="text-align:left; font-weight:700;">${fmtMoney(paidAmtThermal)} ${escHtml(symbol)}</td></tr>
+      <tr><td style="font-weight:800;">المتبقي آجل</td><td style="text-align:left; font-weight:800;">${fmtMoney(remainingThermal)} ${escHtml(symbol)}</td></tr>` : ""}
     </table>
 
     ${cleanNotes ? `<div class="notes"><strong>ملاحظات:</strong> ${escHtml(cleanNotes)}</div>` : ""}
@@ -623,7 +640,9 @@ async function buildModernInvoiceHtml(data: InvoicePrintData, variant: "screen" 
   const partyNameLabel = data.type === "sales" ? "اسم العميل :" : "اسم المورد :";
   const dateStr = fmtDocDate(data.createdAt);
   const symbol = data.currencySymbol || data.currencyCode;
-  const paymentLabel = data.paymentType === "cash" ? "نقدي" : "آجل";
+  const paidAmtModern = data.paymentType === "credit" ? Math.max(0, Number(data.paidAmount || 0)) : 0;
+  const remainingModern = Math.max(0, Number(data.total || 0) - paidAmtModern);
+  const paymentLabel = data.paymentType === "cash" ? "نقدي" : paidAmtModern > 0 ? "آجل (بدفعة مقدمة)" : "آجل";
   const discountAmt = Number(data.discountAmount || 0);
   const subtotalAmt =
     data.subtotal !== undefined && data.subtotal !== null
@@ -1088,6 +1107,15 @@ ${buildCompactPrintOverrides(variant)}
                   <td class="t-lbl">المبلغ الإجمالي</td>
                   <td class="t-val">${fmtMoney(data.total)} ${escHtml(symbol)}</td>
                 </tr>
+                ${paidAmtModern > 0 ? `
+                <tr>
+                  <td class="t-lbl" style="color:#059669;">الدفعة المقدمة</td>
+                  <td class="t-val" style="color:#059669;">${fmtMoney(paidAmtModern)} ${escHtml(symbol)}</td>
+                </tr>
+                <tr>
+                  <td class="t-lbl" style="color:#C2410C;font-weight:800;">المتبقي آجل</td>
+                  <td class="t-val" style="color:#C2410C;font-weight:800;">${fmtMoney(remainingModern)} ${escHtml(symbol)}</td>
+                </tr>` : ""}
               </table>
             </div>
           </td>

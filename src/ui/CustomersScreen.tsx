@@ -13,6 +13,7 @@ import {
 import { sqlite } from "../db/local";
 import { useTheme } from "./ThemeContext";
 import { useToast } from "./ToastContext";
+import { sendPartyBalanceViaWhatsApp } from "../utils/whatsapp";
 
 type Kind = "customers" | "suppliers";
 type Row = any;
@@ -285,6 +286,23 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
               return (
                 <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.rowActions}>
+                    <Pressable
+                      android_ripple={{ color: "rgba(22,163,74,0.16)", borderless: true }}
+                      accessibilityLabel="إرسال الرصيد عبر واتساب"
+                      onPress={() =>
+                        void sendPartyBalanceViaWhatsApp({
+                          kind: kind === "customers" ? "customer" : "supplier",
+                          name: String(r.name || ""),
+                          phone: r.phone,
+                          yer: balYer,
+                          sar: balSar,
+                          base: Number(r.balance || 0),
+                        })
+                      }
+                      style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}
+                    >
+                      <MaterialCommunityIcons name="whatsapp" size={19} color={colors.isDark ? "#4ADE80" : "#16A34A"} />
+                    </Pressable>
                     <Pressable android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }} accessibilityLabel="تعديل" onPress={() => edit(r)} style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}>
                       <MaterialCommunityIcons name="pencil-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>

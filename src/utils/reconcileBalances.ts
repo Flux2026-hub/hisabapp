@@ -40,12 +40,12 @@ async function computePartyBalances() {
     };
 
     const invs: any[] = (await sqlite.getAllAsync(
-      "SELECT total, COALESCE(currency_code, ?) as currency_code, COALESCE(exchange_rate, 1) as exchange_rate FROM invoices WHERE party_id = ? AND invoice_type = 'sales' AND payment_type = 'credit'",
+      "SELECT total, COALESCE(paid_amount, 0) as paid_amount, COALESCE(currency_code, ?) as currency_code, COALESCE(exchange_rate, 1) as exchange_rate FROM invoices WHERE party_id = ? AND invoice_type = 'sales' AND payment_type = 'credit'",
       [baseCode, c.id]
     )) || [];
     for (const inv of invs) {
       const cur = String(inv.currency_code || baseCode);
-      const amt = num(inv.total);
+      const amt = Math.max(0, num(inv.total) - num(inv.paid_amount));
       const rate = cur === baseCode ? 1 : num(inv.exchange_rate) || 1;
       add(amt, amt * rate, cur);
     }
@@ -124,12 +124,12 @@ async function computePartyBalances() {
     };
 
     const invs: any[] = (await sqlite.getAllAsync(
-      "SELECT total, COALESCE(currency_code, ?) as currency_code, COALESCE(exchange_rate, 1) as exchange_rate FROM invoices WHERE party_id = ? AND invoice_type = 'purchase' AND payment_type = 'credit'",
+      "SELECT total, COALESCE(paid_amount, 0) as paid_amount, COALESCE(currency_code, ?) as currency_code, COALESCE(exchange_rate, 1) as exchange_rate FROM invoices WHERE party_id = ? AND invoice_type = 'purchase' AND payment_type = 'credit'",
       [baseCode, s.id]
     )) || [];
     for (const inv of invs) {
       const cur = String(inv.currency_code || baseCode);
-      const amt = num(inv.total);
+      const amt = Math.max(0, num(inv.total) - num(inv.paid_amount));
       const rate = cur === baseCode ? 1 : num(inv.exchange_rate) || 1;
       add(amt, amt * rate, cur);
     }

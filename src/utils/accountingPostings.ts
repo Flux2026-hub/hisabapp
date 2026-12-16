@@ -128,19 +128,48 @@ async function resolvePartyAccount(partyType: "customer" | "supplier", partyId: 
   return await getAccount(fallbackCode);
 }
 
-export async function postSalesInvoice(sourceId: string, customerId: string | null, cashboxId: string | null, totalBase: number, createdAt: number, cogsTotal = 0, commissionBase = 0) {
-  const defaults: any = await getDefaultMapping();
-  const revenue = await getAccount(defaults?.sales_revenue_account);
-  const debitAccount = cashboxId
-    ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
-    : await resolvePartyAccount("customer", customerId, defaults?.customer_account);
+export async function postSalesInvoice(
+  sourceId: string,
+  customerId: string | null,
+  cashboxId: string | null,
+  totalBase: number,
+  createdAt: number,
+  cogsTotal = 0,
+  commissionBase = 0,
+  paidAmountBase = 0,
+) {
   if (totalBase <= 0) throw new Error("قيمة فاتورة المبيعات يجب أن تكون أكبر من صفر");
-  requirePostingAccount(revenue, "الحساب الافتراضي لإيرادات المبيعات غير مضبوط");
-  requirePostingAccount(debitAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب العميل غير موجود");
-  const lines: PostingLine[] = [
-    { accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 },
-    { accountCode: revenue.code, accountName: revenue.name, debit: 0, credit: totalBase },
-  ];
+  const defaults: any = await getDefaultMapping();
+  const revenue = requirePostingAccount(
+    await getAccount(defaults?.sales_revenue_account),
+    "الحساب الافتراضي لإيرادات المبيعات غير مضبوط"
+  );
+
+  const lines: PostingLine[] = [];
+  const isPartial = !!customerId && !!cashboxId && paidAmountBase > 0.001 && paidAmountBase < totalBase - 0.001;
+
+  if (isPartial) {
+    const cashAccount = requirePostingAccount(
+      await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId]),
+      "الصندوق غير مرتبط بحساب محاسبي"
+    );
+    const customerAccount = requirePostingAccount(
+      await resolvePartyAccount("customer", customerId, defaults?.customer_account),
+      "حساب العميل غير موجود"
+    );
+    const remainingBase = totalBase - paidAmountBase;
+    lines.push({ accountCode: cashAccount.code, accountName: cashAccount.name, debit: paidAmountBase, credit: 0, lineDesc: "دفعة مقدمة على فاتورة مبيعات" });
+    lines.push({ accountCode: customerAccount.code, accountName: customerAccount.name, debit: remainingBase, credit: 0, lineDesc: "المتبقي آجل على العميل" });
+  } else {
+    const debitAccount = cashboxId
+      ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
+      : await resolvePartyAccount("customer", customerId, defaults?.customer_account);
+    requirePostingAccount(debitAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب العميل غير موجود");
+    lines.push({ accountCode: debitAccount.code, accountName: debitAccount.name, debit: totalBase, credit: 0 });
+  }
+
+  lines.push({ accountCode: revenue.code, accountName: revenue.name, debit: 0, credit: totalBase });
+
   if (cogsTotal > 0) {
     const cogs = requirePostingAccount(await getAccount(defaults?.cogs_account), "الحساب الافتراضي لتكلفة المبيعات غير مضبوط");
     const inventory = requirePostingAccount(
@@ -162,26 +191,52 @@ export async function postSalesInvoice(sourceId: string, customerId: string | nu
   );
 }
 
-export async function postPurchaseInvoice(sourceId: string, supplierId: string | null, cashboxId: string | null, totalBase: number, createdAt: number) {
-  const defaults: any = await getDefaultMapping();
-  const creditAccount = cashboxId
-    ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
-    : await resolvePartyAccount("supplier", supplierId, defaults?.supplier_account);
-  const debit = await resolveFirstDetailAccount([
-    defaults?.purchase_account,
-    defaults?.raw_inventory_account,
-    "110401",
-    defaults?.inventory_account,
-  ]);
+export async function postPurchaseInvoice(
+  sourceId: string,
+  supplierId: string | null,
+  cashboxId: string | null,
+  totalBase: number,
+  createdAt: number,
+  paidAmountBase = 0,
+) {
   if (totalBase <= 0) throw new Error("قيمة فاتورة المشتريات يجب أن تكون أكبر من صفر");
-  requirePostingAccount(debit, "الحساب الافتراضي للمشتريات أو مخزون المواد الخام غير مضبوط");
-  requirePostingAccount(creditAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب المورد غير موجود");
+  const defaults: any = await getDefaultMapping();
+  const debit = requirePostingAccount(
+    await resolveFirstDetailAccount([
+      defaults?.purchase_account,
+      defaults?.raw_inventory_account,
+      "110401",
+      defaults?.inventory_account,
+    ]),
+    "الحساب الافتراضي للمشتريات أو مخزون المواد الخام غير مضبوط"
+  );
+
+  const lines: PostingLine[] = [{ accountCode: debit.code, accountName: debit.name, debit: totalBase, credit: 0 }];
+  const isPartial = !!supplierId && !!cashboxId && paidAmountBase > 0.001 && paidAmountBase < totalBase - 0.001;
+
+  if (isPartial) {
+    const cashAccount = requirePostingAccount(
+      await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId]),
+      "الصندوق غير مرتبط بحساب محاسبي"
+    );
+    const supplierAccount = requirePostingAccount(
+      await resolvePartyAccount("supplier", supplierId, defaults?.supplier_account),
+      "حساب المورد غير موجود"
+    );
+    const remainingBase = totalBase - paidAmountBase;
+    lines.push({ accountCode: cashAccount.code, accountName: cashAccount.name, debit: 0, credit: paidAmountBase, lineDesc: "دفعة مقدمة على فاتورة مشتريات" });
+    lines.push({ accountCode: supplierAccount.code, accountName: supplierAccount.name, debit: 0, credit: remainingBase, lineDesc: "المتبقي آجل للمورد" });
+  } else {
+    const creditAccount = cashboxId
+      ? await sqlite.getFirstAsync<any>("SELECT a.code, a.name FROM cashboxes c JOIN accounts a ON a.code = c.account_code WHERE c.id = ?", [cashboxId])
+      : await resolvePartyAccount("supplier", supplierId, defaults?.supplier_account);
+    requirePostingAccount(creditAccount, cashboxId ? "الصندوق غير مرتبط بحساب محاسبي" : "حساب المورد غير موجود");
+    lines.push({ accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase });
+  }
+
   return replaceJournalPosting(
     { sourceType: "purchase_invoice", sourceId, description: "قيد فاتورة مشتريات", createdAt },
-    [
-      { accountCode: debit.code, accountName: debit.name, debit: totalBase, credit: 0 },
-      { accountCode: creditAccount.code, accountName: creditAccount.name, debit: 0, credit: totalBase },
-    ]
+    lines
   );
 }
 

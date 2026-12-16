@@ -32,6 +32,8 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
   const [unit, setUnit] = useState("حبة");
   const [stockQty, setStockQty] = useState("0");
   const [averageCost, setAverageCost] = useState("0");
+  const [retailPrice, setRetailPrice] = useState("0");
+  const [wholesalePrice, setWholesalePrice] = useState("0");
 
   const [search, setSearch] = useState("");
   const [searchFocus, setSearchFocus] = useState(false);
@@ -73,7 +75,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
   }, [rows]);
 
   const clearForm = () => {
-    setEditingId(null); setSku(""); setName(""); setUnit("حبة"); setStockQty("0"); setAverageCost("0"); setShowUnitPicker(false);
+    setEditingId(null); setSku(""); setName(""); setUnit("حبة"); setStockQty("0"); setAverageCost("0"); setRetailPrice("0"); setWholesalePrice("0"); setShowUnitPicker(false);
   };
 
   const generateSku = () => {
@@ -94,16 +96,18 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
       const now = Date.now();
       const qty = Number(stockQty) || 0;
       const cost = Number(averageCost) || 0;
+      const retail = Math.max(0, Number(retailPrice) || 0);
+      const wholesale = Math.max(0, Number(wholesalePrice) || 0);
 
       if (editingId) {
         await sqlite.runAsync(
-          "UPDATE items SET sku=?, name=?, unit=?, stock_quantity=?, average_cost=?, updated_at=? WHERE id=?",
-          [trimmedSku, trimmedName, unit, qty, cost, now, editingId]
+          "UPDATE items SET sku=?, name=?, unit=?, stock_quantity=?, average_cost=?, retail_price=?, wholesale_price=?, updated_at=? WHERE id=?",
+          [trimmedSku, trimmedName, unit, qty, cost, retail, wholesale, now, editingId]
         );
       } else {
         await sqlite.runAsync(
-          "INSERT INTO items (id, sku, name, item_type, unit, stock_quantity, average_cost, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          [newId(), trimmedSku, trimmedName, activeTab, unit, qty, cost, now]
+          "INSERT INTO items (id, sku, name, item_type, unit, stock_quantity, average_cost, retail_price, wholesale_price, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [newId(), trimmedSku, trimmedName, activeTab, unit, qty, cost, retail, wholesale, now]
         );
       }
 
@@ -115,7 +119,7 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
   };
 
   const edit = (r: Row) => {
-    setEditingId(r.id); setSku(String(r.sku ?? "")); setName(String(r.name ?? "")); setUnit(String(r.unit ?? "حبة")); setStockQty(String(r.stock_quantity ?? "0")); setAverageCost(String(r.average_cost ?? "0")); setActiveTab(r.item_type);
+    setEditingId(r.id); setSku(String(r.sku ?? "")); setName(String(r.name ?? "")); setUnit(String(r.unit ?? "حبة")); setStockQty(String(r.stock_quantity ?? "0")); setAverageCost(String(r.average_cost ?? "0")); setRetailPrice(String(r.retail_price ?? "0")); setWholesalePrice(String(r.wholesale_price ?? "0")); setActiveTab(r.item_type);
   };
 
   const remove = (r: Row) => {
@@ -213,6 +217,17 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
           </View>
         </View>
 
+        <View style={{ flexDirection: "row-reverse", gap: 8, marginTop: 4 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.label, { color: colors.textMuted }]}>سعر البيع قطاعي (YER)</Text>
+            <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={retailPrice} onChangeText={setRetailPrice} keyboardType="decimal-pad" textAlign="right" placeholder="0" placeholderTextColor={colors.textMuted} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.label, { color: colors.textMuted }]}>سعر البيع جملة (YER)</Text>
+            <TextInput style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]} value={wholesalePrice} onChangeText={setWholesalePrice} keyboardType="decimal-pad" textAlign="right" placeholder="0" placeholderTextColor={colors.textMuted} />
+          </View>
+        </View>
+
         <View style={styles.buttons}>
           <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={[styles.primary, { backgroundColor: colors.orange }]} onPress={save}>
             <Text style={styles.primaryText}>{editingId ? "حفظ التعديل" : "إضافة وحفظ"}</Text>
@@ -244,6 +259,11 @@ export default function ItemsScreen({ onBack, initialItemId, targetNonce, isActi
                   <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{r.sku} · {r.unit}</Text>
                   <Text style={[styles.rowStock, { color: colors.blue }]}>الكمية: {Number(r.stock_quantity || 0)}</Text>
                   <Text style={[styles.rowCost, { color: colors.textMuted }]}>التكلفة: {Number(r.average_cost || 0).toFixed(2)} YER</Text>
+                  {(Number(r.retail_price || 0) > 0 || Number(r.wholesale_price || 0) > 0) && (
+                    <Text style={[styles.rowCost, { color: colors.success, fontWeight: "700" }]}>
+                      قطاعي: {Number(r.retail_price || 0).toFixed(2)} · جملة: {Number(r.wholesale_price || 0).toFixed(2)} YER
+                    </Text>
+                  )}
                 </View>
               </View>
             ))
