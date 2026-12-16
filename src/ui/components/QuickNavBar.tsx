@@ -28,6 +28,7 @@ export const QUICK_NAV_ITEMS: QuickNavItem[] = [
   { id: "report:cashboxes", label: "حركة الصناديق", icon: "wallet-outline" },
   { id: "report:stockCard", label: "بطاقة الصنف", icon: "clipboard-text-clock-outline" },
   { id: "report:aging", label: "أعمار الديون", icon: "clock-alert-outline" },
+  { id: "report:balanceSheet", label: "الميزانية العمومية", icon: "bank-outline" },
   { id: "accounting:customers", label: "العملاء", icon: "account-multiple" },
   { id: "accounting:suppliers", label: "الموردون", icon: "truck" },
   { id: "accounting:cashboxes", label: "الصناديق", icon: "wallet" },
@@ -40,6 +41,7 @@ export const QUICK_NAV_ITEMS: QuickNavItem[] = [
   { id: "accounting:currencies", label: "العملات", icon: "cash" },
   { id: "accounting:stockAdjustment", label: "تسوية وتالف", icon: "clipboard-check-outline" },
   { id: "accounting:openingBalances", label: "الأرصدة الافتتاحية", icon: "scale-unbalanced" },
+  { id: "accounting:fiscalClosing", label: "إقفال السنة", icon: "lock-check-outline" },
   { id: "accounting:defaultAccounts", label: "الافتراضية", icon: "link-variant" },
 ];
 

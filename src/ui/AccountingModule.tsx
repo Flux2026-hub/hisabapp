@@ -20,13 +20,14 @@ import SalesRepsScreen from "./SalesRepsScreen";
 import DefaultAccountsScreen from "./DefaultAccountsScreen";
 import OpeningBalancesModule from "./OpeningBalancesModule";
 import StockAdjustmentScreen from "./StockAdjustmentScreen";
+import FiscalClosingScreen from "./FiscalClosingScreen";
 import { getPendingSyncCount, processSyncQueue } from "../sync/queue";
 import { useTheme } from "./ThemeContext";
 
 export type AccountingMode =
   | "menu" | "customers" | "suppliers" | "cashboxes" | "accounts" | "items" | "currencies"
   | "recipe" | "production" | "salesInvoice" | "salesReps" | "purchaseInvoice" | "voucher"
-  | "journal" | "transfer" | "reports" | "defaultAccounts" | "openingBalances" | "stockAdjustment";
+  | "journal" | "transfer" | "reports" | "defaultAccounts" | "openingBalances" | "stockAdjustment" | "fiscalClosing";
 
 type MenuItem = { mode: AccountingMode; label: string; icon: string; section: string };
 
@@ -48,6 +49,7 @@ const MENU: MenuItem[] = [
   { section: "العمليات", mode: "voucher", label: "سند قبض/دفع", icon: "swap-horizontal-bold" },
   { section: "العمليات", mode: "journal", label: "قيد يومية", icon: "book-open-page-variant" },
   { section: "العمليات", mode: "transfer", label: "تحويل بين الصناديق", icon: "bank-transfer" },
+  { section: "العمليات", mode: "fiscalClosing", label: "إقفال السنة المالية", icon: "lock-check-outline" },
   { section: "التقارير", mode: "reports", label: "التقارير", icon: "chart-box" },
 ];
 
@@ -69,6 +71,7 @@ const KEEP_ALIVE_MODES: ReadonlyArray<AccountingMode> = [
   "defaultAccounts",
   "openingBalances",
   "stockAdjustment",
+  "fiscalClosing",
 ];
 
 type AccountingModuleProps = {
@@ -245,6 +248,11 @@ export default function AccountingModule({
       {mountedScreens.includes("stockAdjustment") && (
         <View style={{ flex: 1, display: mode === "stockAdjustment" ? "flex" : "none" }}>
           <StockAdjustmentScreen onBack={goMenu} isActive={isVisible && mode === "stockAdjustment"} />
+        </View>
+      )}
+      {mountedScreens.includes("fiscalClosing") && (
+        <View style={{ flex: 1, display: mode === "fiscalClosing" ? "flex" : "none" }}>
+          <FiscalClosingScreen onBack={goMenu} isActive={isVisible && mode === "fiscalClosing"} />
         </View>
       )}
       {mode === "reports" ? (

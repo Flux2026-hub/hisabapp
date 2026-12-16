@@ -667,3 +667,220 @@ export async function postStockAdjustment(
     lines
   );
 }
+
+export type FiscalClosingPreview = {
+  baseCode: string;
+  revenueAccounts: Array<{ code: string; name: string; netAmount: number }>;
+  expenseAccounts: Array<{ code: string; name: string; netAmount: number }>;
+  totalRevenue: number;
+  totalExpense: number;
+  netProfit: number;
+  existingClosingsInRange: Array<{ id: string; entry_no: string; description: string; created_at: number; source_id: string }>;
+};
+
+export async function previewFiscalClosing(fromMs: number, toMs: number): Promise<FiscalClosingPreview> {
+  const baseCur: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
+  const baseCode = String(baseCur?.code || "YER");
+
+  const [rows, existingClosings]: any[] = await Promise.all([
+    sqlite.getAllAsync(
+      `SELECT jl.account_code,
+              COALESCE(a.name, MAX(jl.account_name), jl.account_code) account_name,
+              LOWER(COALESCE(a.account_type, '')) account_type,
+              COALESCE(SUM(jl.debit), 0) sum_d,
+              COALESCE(SUM(jl.credit), 0) sum_c
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.entry_id
+       LEFT JOIN accounts a ON a.code = jl.account_code
+       WHERE je.created_at >= ? AND je.created_at <= ?
+         AND COALESCE(je.source_type, '') <> 'fiscal_closing'
+       GROUP BY jl.account_code`,
+      [fromMs, toMs]
+    ),
+    sqlite.getAllAsync(
+      `SELECT id, entry_no, description, created_at, COALESCE(source_id, '') source_id
+       FROM journal_entries
+       WHERE source_type = 'fiscal_closing'
+         AND created_at >= ? AND created_at <= ?
+       ORDER BY created_at DESC`,
+      [fromMs, toMs]
+    ),
+  ]);
+
+  const revenueAccounts: Array<{ code: string; name: string; netAmount: number }> = [];
+  const expenseAccounts: Array<{ code: string; name: string; netAmount: number }> = [];
+  let totalRevenue = 0;
+  let totalExpense = 0;
+
+  for (const r of rows || []) {
+    const code = String(r.account_code || "").trim();
+    const name = String(r.account_name || code);
+    let t = String(r.account_type || "").toLowerCase();
+    if (!t) {
+      if (code.startsWith("4")) t = "revenue";
+      else if (code.startsWith("5")) t = "expense";
+    }
+    const d = Number(r.sum_d) || 0;
+    const c = Number(r.sum_c) || 0;
+
+    if (t === "revenue" || t === "income") {
+      const net = c - d;
+      if (Math.abs(net) > 0.004) {
+        revenueAccounts.push({ code, name, netAmount: net });
+        totalRevenue += net;
+      }
+    } else if (t === "expense") {
+      const net = d - c;
+      if (Math.abs(net) > 0.004) {
+        expenseAccounts.push({ code, name, netAmount: net });
+        totalExpense += net;
+      }
+    }
+  }
+
+  revenueAccounts.sort((a, b) => a.code.localeCompare(b.code));
+  expenseAccounts.sort((a, b) => a.code.localeCompare(b.code));
+
+  return {
+    baseCode,
+    revenueAccounts,
+    expenseAccounts,
+    totalRevenue,
+    totalExpense,
+    netProfit: totalRevenue - totalExpense,
+    existingClosingsInRange: (existingClosings || []).map((x: any) => ({
+      id: String(x.id),
+      entry_no: String(x.entry_no || ""),
+      description: String(x.description || ""),
+      created_at: Number(x.created_at) || 0,
+      source_id: String(x.source_id || ""),
+    })),
+  };
+}
+
+export async function postFiscalClosingEntry(params: {
+  fromDate: string;
+  toDate: string;
+  fromMs: number;
+  toMs: number;
+  retainedEarningsCode?: string;
+}) {
+  const preview = await previewFiscalClosing(params.fromMs, params.toMs);
+  if (preview.revenueAccounts.length === 0 && preview.expenseAccounts.length === 0) {
+    throw new Error("لا توجد أرصدة إيرادات أو مصروفات في هذه الفترة لإقفالها");
+  }
+
+  const targetCode = (params.retainedEarningsCode || "3102").trim() || "3102";
+  const retainedAcc = requirePostingAccount(
+    (await getAccount(targetCode)) || (await getAccount("3102")) || (await getAccount("3101")),
+    "حساب الأرباح المحتجزة (3102) غير موجود في دليل الحسابات"
+  );
+
+  const baseCode = preview.baseCode;
+  const lines: PostingLine[] = [];
+
+  for (const rev of preview.revenueAccounts) {
+    if (rev.netAmount > 0.004) {
+      lines.push({
+        accountCode: rev.code,
+        accountName: rev.name,
+        debit: rev.netAmount,
+        credit: 0,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: rev.netAmount,
+        foreignCredit: 0,
+        lineDesc: `إقفال إيرادات الفترة (${params.fromDate} → ${params.toDate})`,
+      });
+    } else if (rev.netAmount < -0.004) {
+      const abs = -rev.netAmount;
+      lines.push({
+        accountCode: rev.code,
+        accountName: rev.name,
+        debit: 0,
+        credit: abs,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: 0,
+        foreignCredit: abs,
+        lineDesc: `إقفال مردودات/خصومات الفترة (${params.fromDate} → ${params.toDate})`,
+      });
+    }
+  }
+
+  for (const exp of preview.expenseAccounts) {
+    if (exp.netAmount > 0.004) {
+      lines.push({
+        accountCode: exp.code,
+        accountName: exp.name,
+        debit: 0,
+        credit: exp.netAmount,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: 0,
+        foreignCredit: exp.netAmount,
+        lineDesc: `إقفال مصروفات الفترة (${params.fromDate} → ${params.toDate})`,
+      });
+    } else if (exp.netAmount < -0.004) {
+      const abs = -exp.netAmount;
+      lines.push({
+        accountCode: exp.code,
+        accountName: exp.name,
+        debit: abs,
+        credit: 0,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: abs,
+        foreignCredit: 0,
+        lineDesc: `إقفال رصيد مصروف دائن (${params.fromDate} → ${params.toDate})`,
+      });
+    }
+  }
+
+  const sumD = lines.reduce((s, l) => s + l.debit, 0);
+  const sumC = lines.reduce((s, l) => s + l.credit, 0);
+  const netProfit = sumD - sumC;
+
+  if (netProfit > 0.004) {
+    lines.push({
+      accountCode: retainedAcc.code,
+      accountName: retainedAcc.name,
+      debit: 0,
+      credit: netProfit,
+      currencyCode: baseCode,
+      exchangeRate: 1,
+      foreignDebit: 0,
+      foreignCredit: netProfit,
+      lineDesc: `ترحيل صافي ربح الفترة (${params.fromDate} → ${params.toDate})`,
+    });
+  } else if (netProfit < -0.004) {
+    const loss = -netProfit;
+    lines.push({
+      accountCode: retainedAcc.code,
+      accountName: retainedAcc.name,
+      debit: loss,
+      credit: 0,
+      currencyCode: baseCode,
+      exchangeRate: 1,
+      foreignDebit: loss,
+      foreignCredit: 0,
+      lineDesc: `ترحيل صافي خسارة الفترة (${params.fromDate} → ${params.toDate})`,
+    });
+  }
+
+  const sourceId = `close-${params.fromDate}_${params.toDate}`;
+  const res = await replaceJournalPosting(
+    {
+      sourceType: "fiscal_closing",
+      sourceId,
+      description: `قيد إقفال الفترة المالية (${params.fromDate} إلى ${params.toDate})`,
+      createdAt: params.toMs,
+    },
+    lines
+  );
+  return { ...res, sourceId, netProfit, linesCount: lines.length };
+}
+
+export async function removeFiscalClosingEntry(sourceId: string) {
+  await removeJournalPosting("fiscal_closing", sourceId);
+}

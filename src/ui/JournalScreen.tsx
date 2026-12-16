@@ -56,6 +56,10 @@ const SOURCE_LABELS: Record<string, string> = {
   voucher: "سند قبض/صرف",
   cashbox_transfer: "تحويل صندوق",
   production: "أمر إنتاج",
+  production_order: "أمر إنتاج",
+  opening_balance: "رصيد افتتاحي",
+  stock_adjustment: "تسوية جردية",
+  fiscal_closing: "إقفال مالي",
 };
 
 type PartyKind = "none" | "cashbox" | "customer" | "supplier";

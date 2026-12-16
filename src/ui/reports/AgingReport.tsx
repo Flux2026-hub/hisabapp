@@ -75,7 +75,8 @@ export default function AgingReport({ onBack }: { onBack: () => void }) {
       for (const p of partyRows || []) {
         const pid = String(p.id);
         const curMap = balSummary.byParty[pid] || {};
-        for (const [cur, rawBalance] of Object.entries(curMap)) { const balance = num(rawBalance);
+        for (const [cur, rawBalance] of Object.entries(curMap)) {
+          const balance = num(rawBalance);
           if (balance <= 0.01) continue; // الديون المستحقة فقط
           let remainingToAllocate = balance;
           let b0_30 = 0, b31_60 = 0, b61_90 = 0, b90plus = 0;

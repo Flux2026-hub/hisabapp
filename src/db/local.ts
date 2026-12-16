@@ -234,6 +234,7 @@ export async function initializeLocalDatabase() {
     { id: 'acc-5111', code: '5111', name: 'عمولات المناديب', type: 'expense', parent: '5' },
     { id: 'acc-5112', code: '5112', name: 'المشتريات', type: 'expense', parent: '5' },
     { id: 'acc-5113', code: '5113', name: 'مردودات المشتريات', type: 'expense', parent: '5' },
+    { id: 'acc-3102', code: '3102', name: 'أرباح محتجزة', type: 'equity', parent: '3' },
     { id: 'acc-3105', code: '3105', name: 'أرصدة افتتاحية (حساب وسيط)', type: 'equity', parent: '3' },
     { id: 'acc-5114', code: '5114', name: 'تالف وعجز مخزون / عينات', type: 'expense', parent: '5' },
     { id: 'acc-4106', code: '4106', name: 'فائض جرد مخزون', type: 'revenue', parent: '4' },
