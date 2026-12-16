@@ -14,6 +14,7 @@ import { sqlite } from "../db/local";
 import { useTheme } from "./ThemeContext";
 import { useToast } from "./ToastContext";
 import { sendPartyBalanceViaWhatsApp } from "../utils/whatsapp";
+import { computeAllPartyCurrencyBalances } from "../utils/partyBalances";
 
 type Kind = "customers" | "suppliers";
 type Row = any;
@@ -29,6 +30,8 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
   const cfg = CONFIG[kind];
   const [rows, setRows] = useState<Row[]>([]);
   const [accounts, setAccounts] = useState<Row[]>([]);
+  const [currencyBalancesByParty, setCurrencyBalancesByParty] = useState<Record<string, Record<string, number>>>({});
+  const [baseCode, setBaseCode] = useState("YER");
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [code, setCode] = useState("");
@@ -45,10 +48,15 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
 
   const load = async () => {
     try {
-      const data = await cfg.list();
+      const [data, accs, curSummary] = await Promise.all([
+        cfg.list(),
+        listAccounts(),
+        computeAllPartyCurrencyBalances(kind === "customers" ? "customer" : "supplier"),
+      ]);
       setRows(data || []);
-      const accs = await listAccounts();
       setAccounts(accs || []);
+      setCurrencyBalancesByParty(curSummary.byParty);
+      setBaseCode(curSummary.baseCode);
     } catch (e) { Alert.alert("تعذر تحميل البيانات", String(e)); }
   };
 
@@ -283,6 +291,15 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
             filteredRows.map((r) => {
               const balYer = Number(r.balanceYer || r.balance_yer || 0);
               const balSar = Number(r.balanceSar || r.balance_sar || 0);
+              const dynMap = currencyBalancesByParty[String(r.id)] || {};
+              const dynEntries = Object.entries(dynMap).filter(([, v]) => Math.abs(Number(v)) >= 0.005);
+              const displayEntries: Array<[string, number]> =
+                dynEntries.length > 0
+                  ? dynEntries
+                  : [
+                      ["YER", balYer],
+                      ...(Math.abs(balSar) >= 0.005 ? [["SAR", balSar] as [string, number]] : []),
+                    ];
               return (
                 <View key={r.id} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   <View style={styles.rowActions}>
@@ -297,6 +314,8 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
                           yer: balYer,
                           sar: balSar,
                           base: Number(r.balance || 0),
+                          baseCode,
+                          currencyBalances: dynMap,
                         })
                       }
                       style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.5 }]}
@@ -314,9 +333,11 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
                     <Text style={[styles.rowName, { color: colors.text }]}>{r.name}</Text>
                     <Text style={[styles.rowMeta, { color: colors.textMuted }]}>{r.code ?? ""} · {r.phone || "—"}</Text>
                     {r.accountCode ? <Text style={{ fontSize: 10, color: colors.blue, textAlign: "right", marginTop: 2 }}>الحساب: {accounts.find(a => a.code === r.accountCode)?.name || r.accountCode}</Text> : null}
-                    {/* ✅ عرض رصيد YER و SAR بشكل منفصل */}
-                    <Text style={{ fontSize: 13, color: balanceColor(balYer), fontWeight: "800", textAlign: "right", marginTop: 4 }}>{balYer.toFixed(2)} YER</Text>
-                    <Text style={{ fontSize: 13, color: balanceColor(balSar), fontWeight: "800", textAlign: "right", marginTop: 2 }}>{balSar.toFixed(2)} SAR</Text>
+                    {displayEntries.map(([cur, val], idx) => (
+                      <Text key={cur} style={{ fontSize: 13, color: balanceColor(val), fontWeight: "800", textAlign: "right", marginTop: idx === 0 ? 4 : 2 }}>
+                        {Number(val).toFixed(2)} {cur}
+                      </Text>
+                    ))}
                   </View>
                 </View>
               );

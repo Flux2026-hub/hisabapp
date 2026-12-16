@@ -11,6 +11,8 @@ import AccountsReport from "./AccountsReport";
 import TrialBalanceScreen from "./TrialBalanceScreen";
 import CommissionsReport from "./CommissionsReport";
 import ProfitLossReport from "./ProfitLossReport";
+import StockCardReport from "./StockCardReport";
+import AgingReport from "./AgingReport";
 import { useTheme } from "../ThemeContext";
 
 export type ReportKey =
@@ -24,7 +26,9 @@ export type ReportKey =
   | "accounts"
   | "commissions"
   | "trial"
-  | "profitLoss";
+  | "profitLoss"
+  | "stockCard"
+  | "aging";
 
 type MenuCard = {
   key: Exclude<ReportKey, "menu">;
@@ -45,6 +49,8 @@ const MENU: MenuCard[] = [
   { key: "trial", label: "ميزان المراجعة", desc: "افتتاحي وحركة وختامي والتحقق", icon: "scale-balance", accent: "#0B2545" },
   { key: "profitLoss", label: "الأرباح والخسائر", desc: "مجمل الربح وصافي الربح والهوامش", icon: "finance", accent: "#059669" },
   { key: "commissions", label: "عمولات المناديب", desc: "صافي المبيعات والعمولة بعد المرتجع", icon: "account-tie-outline", accent: "#F97316" },
+  { key: "stockCard", label: "بطاقة حركة الصنف", desc: "وارد وصادر والرصيد التراكمي لكل صنف", icon: "clipboard-text-clock-outline", accent: "#0284C7" },
+  { key: "aging", label: "أعمار الديون", desc: "المستحقات المتأخرة (30 / 60 / 90+ يوماً)", icon: "clock-alert-outline", accent: "#DC2626" },
 ];
 
 export default function ReportsIndex({
@@ -93,6 +99,8 @@ export default function ReportsIndex({
   if (key === "trial") return <TrialBalanceScreen onBack={goMenu} />;
   if (key === "commissions") return <CommissionsReport onBack={goMenu} />;
   if (key === "profitLoss") return <ProfitLossReport onBack={goMenu} />;
+  if (key === "stockCard") return <StockCardReport onBack={goMenu} />;
+  if (key === "aging") return <AgingReport onBack={goMenu} />;
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContainer}>

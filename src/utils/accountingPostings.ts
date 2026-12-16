@@ -446,3 +446,224 @@ export async function postCashboxTransfer(
     lines,
   );
 }
+
+export async function postOpeningBalancesJournal(createdAt: number) {
+  const rows: any[] = (await sqlite.getAllAsync(
+    `SELECT ob.account_code, ob.debit, ob.credit, COALESCE(NULLIF(ob.currency_code, ''), 'YER') currency_code,
+            a.name account_name
+     FROM account_opening_balances ob
+     LEFT JOIN accounts a ON a.code = ob.account_code
+     WHERE ABS(COALESCE(ob.debit, 0)) > 0.004 OR ABS(COALESCE(ob.credit, 0)) > 0.004
+     ORDER BY ob.account_code`
+  )) || [];
+
+  if (!rows.length) {
+    await removeJournalPosting("opening_balance", "opening_master");
+    return null;
+  }
+
+  const baseCur: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
+  const baseCode = String(baseCur?.code || "YER");
+  const lines: PostingLine[] = [];
+  let sumDebit = 0;
+  let sumCredit = 0;
+
+  for (const r of rows) {
+    const code = String(r.account_code || "").trim();
+    const acc = r.account_name ? { code, name: String(r.account_name) } : await getAccount(code);
+    if (!acc) continue;
+    const curCode = String(r.currency_code || baseCode).toUpperCase();
+    const rate = curCode === baseCode ? 1 : await getCurrencyBaseRate(curCode);
+    const fDebit = Math.max(0, Number(r.debit) || 0);
+    const fCredit = Math.max(0, Number(r.credit) || 0);
+    const bDebit = fDebit * rate;
+    const bCredit = fCredit * rate;
+    if (bDebit > 0.001) {
+      sumDebit += bDebit;
+      lines.push({
+        accountCode: acc.code,
+        accountName: acc.name,
+        debit: bDebit,
+        credit: 0,
+        currencyCode: curCode,
+        exchangeRate: rate,
+        foreignDebit: fDebit,
+        foreignCredit: 0,
+        lineDesc: "رصيد افتتاحي مدين",
+      });
+    }
+    if (bCredit > 0.001) {
+      sumCredit += bCredit;
+      lines.push({
+        accountCode: acc.code,
+        accountName: acc.name,
+        debit: 0,
+        credit: bCredit,
+        currencyCode: curCode,
+        exchangeRate: rate,
+        foreignDebit: 0,
+        foreignCredit: fCredit,
+        lineDesc: "رصيد افتتاحي دائن",
+      });
+    }
+  }
+
+  if (!lines.length) {
+    await removeJournalPosting("opening_balance", "opening_master");
+    return null;
+  }
+
+  const diff = sumDebit - sumCredit;
+  let offsetAmount = 0;
+  if (Math.abs(diff) > 0.005) {
+    offsetAmount = diff;
+    const offsetAcc = requirePostingAccount(
+      (await getAccount("3105")) || (await getAccount("3101")),
+      "حساب الأرصدة الافتتاحية الوسيط (3105) أو رأس المال (3101) غير موجود"
+    );
+    if (diff > 0) {
+      lines.push({
+        accountCode: offsetAcc.code,
+        accountName: offsetAcc.name,
+        debit: 0,
+        credit: diff,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: 0,
+        foreignCredit: diff,
+        lineDesc: "موازنة القيد الافتتاحي",
+      });
+    } else {
+      lines.push({
+        accountCode: offsetAcc.code,
+        accountName: offsetAcc.name,
+        debit: -diff,
+        credit: 0,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        foreignDebit: -diff,
+        foreignCredit: 0,
+        lineDesc: "موازنة القيد الافتتاحي",
+      });
+    }
+  }
+
+  const res = await replaceJournalPosting(
+    {
+      sourceType: "opening_balance",
+      sourceId: "opening_master",
+      description: "القيد الافتتاحي للأرصدة",
+      createdAt,
+    },
+    lines
+  );
+  return { ...res, linesCount: lines.length, offsetAmount };
+}
+
+export async function postStockAdjustment(
+  sourceId: string,
+  adjType: "count" | "damage" | "sample" | "gain",
+  itemName: string,
+  itemType: string,
+  qtyChange: number,
+  totalValueBase: number,
+  createdAt: number,
+  counterAccountCode?: string | null,
+) {
+  if (!Number.isFinite(totalValueBase) || totalValueBase <= 0.001 || Math.abs(qtyChange) < 0.0001) {
+    return null;
+  }
+  const defaults: any = await getDefaultMapping();
+  const isFinished = itemType === "finished_product" || itemType === "compound_finished";
+  const invAcc = requirePostingAccount(
+    await resolveFirstDetailAccount(
+      isFinished
+        ? [defaults?.finished_inventory_account, "110402", defaults?.inventory_account]
+        : [defaults?.raw_inventory_account, defaults?.purchase_account, "110401", defaults?.inventory_account]
+    ),
+    "الحساب الافتراضي للمخزون غير مضبوط"
+  );
+
+  const isIncrease = qtyChange > 0;
+  const fallbackCounterCodes = isIncrease
+    ? [counterAccountCode, "4106", "4104"]
+    : adjType === "sample"
+      ? [counterAccountCode, "5106", "5114", "5110"]
+      : [counterAccountCode, "5114", "5110"];
+
+  const counterAcc = requirePostingAccount(
+    await resolveFirstDetailAccount(fallbackCounterCodes),
+    "الحساب المقابل للتسوية المخزنية غير موجود في دليل الحسابات"
+  );
+
+  const baseCur: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
+  const baseCode = String(baseCur?.code || "YER");
+
+  const labelMap: Record<string, string> = {
+    count: isIncrease ? "زيادة جرد مخزني" : "عجز جرد مخزني",
+    damage: "إتلاف / بضاعة تالفة",
+    sample: "عينات مجانية / دعاية",
+    gain: "فائض مخزني",
+  };
+  const label = labelMap[adjType] || "تسوية مخزنية";
+
+  const lines: PostingLine[] = isIncrease
+    ? [
+        {
+          accountCode: invAcc.code,
+          accountName: invAcc.name,
+          debit: totalValueBase,
+          credit: 0,
+          currencyCode: baseCode,
+          exchangeRate: 1,
+          foreignDebit: totalValueBase,
+          foreignCredit: 0,
+          lineDesc: `${label}: ${itemName}`,
+        },
+        {
+          accountCode: counterAcc.code,
+          accountName: counterAcc.name,
+          debit: 0,
+          credit: totalValueBase,
+          currencyCode: baseCode,
+          exchangeRate: 1,
+          foreignDebit: 0,
+          foreignCredit: totalValueBase,
+          lineDesc: `${label}: ${itemName}`,
+        },
+      ]
+    : [
+        {
+          accountCode: counterAcc.code,
+          accountName: counterAcc.name,
+          debit: totalValueBase,
+          credit: 0,
+          currencyCode: baseCode,
+          exchangeRate: 1,
+          foreignDebit: totalValueBase,
+          foreignCredit: 0,
+          lineDesc: `${label}: ${itemName}`,
+        },
+        {
+          accountCode: invAcc.code,
+          accountName: invAcc.name,
+          debit: 0,
+          credit: totalValueBase,
+          currencyCode: baseCode,
+          exchangeRate: 1,
+          foreignDebit: 0,
+          foreignCredit: totalValueBase,
+          lineDesc: `${label}: ${itemName}`,
+        },
+      ];
+
+  return replaceJournalPosting(
+    {
+      sourceType: "stock_adjustment",
+      sourceId,
+      description: `قيد ${label} — ${itemName}`,
+      createdAt,
+    },
+    lines
+  );
+}

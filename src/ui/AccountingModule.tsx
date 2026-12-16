@@ -17,14 +17,16 @@ import VouchersScreen from "./VouchersScreen";
 import JournalScreen from "./JournalScreen";
 import TransfersScreen from "./TransfersScreen";
 import SalesRepsScreen from "./SalesRepsScreen";
-import DefaultAccountsScreen from "./DefaultAccountsScreen"; // ✅ استيراد الشاشة الجديدة
+import DefaultAccountsScreen from "./DefaultAccountsScreen";
+import OpeningBalancesModule from "./OpeningBalancesModule";
+import StockAdjustmentScreen from "./StockAdjustmentScreen";
 import { getPendingSyncCount, processSyncQueue } from "../sync/queue";
 import { useTheme } from "./ThemeContext";
 
 export type AccountingMode =
   | "menu" | "customers" | "suppliers" | "cashboxes" | "accounts" | "items" | "currencies"
   | "recipe" | "production" | "salesInvoice" | "salesReps" | "purchaseInvoice" | "voucher"
-  | "journal" | "transfer" | "reports" | "defaultAccounts"; // ✅ إضافة النمط الجديد
+  | "journal" | "transfer" | "reports" | "defaultAccounts" | "openingBalances" | "stockAdjustment";
 
 type MenuItem = { mode: AccountingMode; label: string; icon: string; section: string };
 
@@ -33,11 +35,13 @@ const MENU: MenuItem[] = [
   { section: "البيانات الأساسية", mode: "suppliers", label: "الموردون", icon: "truck" },
   { section: "البيانات الأساسية", mode: "cashboxes", label: "الصناديق", icon: "wallet" },
   { section: "البيانات الأساسية", mode: "accounts", label: "الحسابات الرئيسية", icon: "file-tree" },
-  { section: "البيانات الأساسية", mode: "defaultAccounts", label: "الحسابات الافتراضية", icon: "link-variant" }, // ✅ الزر الجديد
+  { section: "البيانات الأساسية", mode: "defaultAccounts", label: "الحسابات الافتراضية", icon: "link-variant" },
+  { section: "البيانات الأساسية", mode: "openingBalances", label: "الأرصدة الافتتاحية", icon: "scale-unbalanced" },
   { section: "المخزون والإنتاج", mode: "items", label: "الأصناف", icon: "package-variant" },
   { section: "المخزون والإنتاج", mode: "currencies", label: "العملات", icon: "cash" },
   { section: "المخزون والإنتاج", mode: "recipe", label: "التركيبة", icon: "clipboard-list" },
   { section: "المخزون والإنتاج", mode: "production", label: "أمر الإنتاج", icon: "factory" },
+  { section: "المخزون والإنتاج", mode: "stockAdjustment", label: "تسوية جردية وتالف", icon: "clipboard-check-outline" },
   { section: "البيانات الأساسية", mode: "salesReps", label: "مناديب المبيعات", icon: "account-tie" },
   { section: "العمليات", mode: "salesInvoice", label: "فاتورة مبيعات", icon: "receipt" },
   { section: "العمليات", mode: "purchaseInvoice", label: "فاتورة مشتريات", icon: "file-document-multiple" },
@@ -63,6 +67,8 @@ const KEEP_ALIVE_MODES: ReadonlyArray<AccountingMode> = [
   "production",
   "salesReps",
   "defaultAccounts",
+  "openingBalances",
+  "stockAdjustment",
 ];
 
 type AccountingModuleProps = {
@@ -229,6 +235,16 @@ export default function AccountingModule({
       {mountedScreens.includes("defaultAccounts") && (
         <View style={{ flex: 1, display: mode === "defaultAccounts" ? "flex" : "none" }}>
           <DefaultAccountsScreen onBack={goMenu} isActive={isVisible && mode === "defaultAccounts"} />
+        </View>
+      )}
+      {mountedScreens.includes("openingBalances") && (
+        <View style={{ flex: 1, display: mode === "openingBalances" ? "flex" : "none" }}>
+          <OpeningBalancesModule onBack={goMenu} isActive={isVisible && mode === "openingBalances"} />
+        </View>
+      )}
+      {mountedScreens.includes("stockAdjustment") && (
+        <View style={{ flex: 1, display: mode === "stockAdjustment" ? "flex" : "none" }}>
+          <StockAdjustmentScreen onBack={goMenu} isActive={isVisible && mode === "stockAdjustment"} />
         </View>
       )}
       {mode === "reports" ? (

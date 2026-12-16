@@ -26,6 +26,8 @@ export const QUICK_NAV_ITEMS: QuickNavItem[] = [
   { id: "report:customers", label: "كشوف العملاء", icon: "account-group-outline" },
   { id: "report:suppliers", label: "كشوف الموردين", icon: "truck-delivery-outline" },
   { id: "report:cashboxes", label: "حركة الصناديق", icon: "wallet-outline" },
+  { id: "report:stockCard", label: "بطاقة الصنف", icon: "clipboard-text-clock-outline" },
+  { id: "report:aging", label: "أعمار الديون", icon: "clock-alert-outline" },
   { id: "accounting:customers", label: "العملاء", icon: "account-multiple" },
   { id: "accounting:suppliers", label: "الموردون", icon: "truck" },
   { id: "accounting:cashboxes", label: "الصناديق", icon: "wallet" },
@@ -36,6 +38,8 @@ export const QUICK_NAV_ITEMS: QuickNavItem[] = [
   { id: "accounting:recipe", label: "التركيبة", icon: "clipboard-list" },
   { id: "accounting:salesReps", label: "المناديب", icon: "account-tie" },
   { id: "accounting:currencies", label: "العملات", icon: "cash" },
+  { id: "accounting:stockAdjustment", label: "تسوية وتالف", icon: "clipboard-check-outline" },
+  { id: "accounting:openingBalances", label: "الأرصدة الافتتاحية", icon: "scale-unbalanced" },
   { id: "accounting:defaultAccounts", label: "الافتراضية", icon: "link-variant" },
 ];
 

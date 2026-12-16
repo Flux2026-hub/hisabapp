@@ -36,6 +36,7 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS account_opening_balances (id TEXT PRIMARY KEY NOT NULL, account_code TEXT NOT NULL UNIQUE, debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, currency_code TEXT NOT NULL DEFAULT 'YER', updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS item_opening_balances (id TEXT PRIMARY KEY NOT NULL, item_id TEXT NOT NULL UNIQUE, quantity REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, warehouse_id TEXT NOT NULL DEFAULT 'wh-wip', updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, due_date INTEGER NOT NULL, is_sent INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS stock_adjustments (id TEXT PRIMARY KEY NOT NULL, adj_no TEXT NOT NULL UNIQUE, adj_type TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, warehouse_id TEXT NOT NULL, qty_before REAL NOT NULL DEFAULT 0, qty_change REAL NOT NULL DEFAULT 0, qty_after REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, total_value REAL NOT NULL DEFAULT 0, expense_account_code TEXT, notes TEXT, created_at INTEGER NOT NULL);
   `);
 
   for (const migration of [
@@ -233,6 +234,9 @@ export async function initializeLocalDatabase() {
     { id: 'acc-5111', code: '5111', name: 'عمولات المناديب', type: 'expense', parent: '5' },
     { id: 'acc-5112', code: '5112', name: 'المشتريات', type: 'expense', parent: '5' },
     { id: 'acc-5113', code: '5113', name: 'مردودات المشتريات', type: 'expense', parent: '5' },
+    { id: 'acc-3105', code: '3105', name: 'أرصدة افتتاحية (حساب وسيط)', type: 'equity', parent: '3' },
+    { id: 'acc-5114', code: '5114', name: 'تالف وعجز مخزون / عينات', type: 'expense', parent: '5' },
+    { id: 'acc-4106', code: '4106', name: 'فائض جرد مخزون', type: 'revenue', parent: '4' },
   ];
   for (const acc of extraCoa) {
     await sqlite.runAsync(
@@ -277,5 +281,6 @@ export async function initializeLocalDatabase() {
     CREATE INDEX IF NOT EXISTS idx_stock_movements_item ON stock_movements(item_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_sales_returns_inv ON sales_returns(invoice_id);
     CREATE INDEX IF NOT EXISTS idx_purchase_returns_inv ON purchase_returns(invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_stock_adjustments_item ON stock_adjustments(item_id, created_at);
   `);
 }

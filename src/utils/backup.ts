@@ -7,7 +7,7 @@ import { sqlite } from "../db/local";
 
 const TABLES = [
   "items", "warehouses", "product_boms", "product_bom_lines",
-  "stock_receipts", "stock_receipt_lines", "stock_movements",
+  "stock_receipts", "stock_receipt_lines", "stock_movements", "stock_adjustments",
   "customers", "suppliers", "cashboxes",
   "invoices", "invoice_lines", "vouchers",
   "journal_entries", "journal_lines", "account_transfers",

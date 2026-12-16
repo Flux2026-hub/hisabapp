@@ -8,6 +8,7 @@ import ReportActions, { exportCsv, exportPdf } from "./components/ReportActions"
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "../ThemeContext";
 import { sendStatementSummaryViaWhatsApp } from "../../utils/whatsapp";
+import { computeAllPartyCurrencyBalances } from "../../utils/partyBalances";
 import {
   buildCsv,
   buildReportPdfHtml,
@@ -49,6 +50,8 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
   const [to, setTo] = useState(localDateStr());
   const [baseCode, setBaseCode] = useState("YER");
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
+  const [dynBalances, setDynBalances] = useState<Record<string, Record<string, number>>>({});
+  const [dynCurrencies, setDynCurrencies] = useState<string[]>(["YER", "SAR"]);
   const [selected, setSelected] = useState<SupplierRow | null>(null);
   const [moves, setMoves] = useState<Move[]>([]);
   const [opening, setOpening] = useState<Record<string, number>>({});
@@ -60,11 +63,15 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
   const loadSuppliers = async () => {
     setLoading(true);
     try {
-      const base: any = await sqlite.getFirstAsync("SELECT code FROM currencies WHERE is_base = 1 LIMIT 1");
-      if (base?.code) setBaseCode(String(base.code));
-      const rows: any[] = await sqlite.getAllAsync(
-        "SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM suppliers ORDER BY name"
-      );
+      const [rows, curSummary]: any[] = await Promise.all([
+        sqlite.getAllAsync(
+          "SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM suppliers ORDER BY name"
+        ),
+        computeAllPartyCurrencyBalances("supplier"),
+      ]);
+      setBaseCode(curSummary.baseCode);
+      setDynBalances(curSummary.byParty);
+      setDynCurrencies(curSummary.currencies.length ? curSummary.currencies : [curSummary.baseCode]);
       setSuppliers((rows || []) as SupplierRow[]);
     } catch (e) {
       Alert.alert("تعذر التحميل", String(e));
@@ -285,16 +292,23 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
   }, [suppliers, balanceFilter, search]);
 
   const listTotals = useMemo(() => {
-    let yer = 0;
-    let sar = 0;
+    const byCur: Record<string, number> = {};
+    for (const cur of dynCurrencies) byCur[cur] = 0;
     let base = 0;
     for (const s of filtered) {
-      yer += num(s.balance_yer);
-      sar += num(s.balance_sar);
+      const m = dynBalances[s.id];
+      if (m && Object.keys(m).length > 0) {
+        for (const [cur, val] of Object.entries(m)) {
+          byCur[cur] = num(byCur[cur]) + num(val);
+        }
+      } else {
+        byCur["YER"] = num(byCur["YER"]) + num(s.balance_yer);
+        if (Math.abs(num(s.balance_sar)) >= 0.005) byCur["SAR"] = num(byCur["SAR"]) + num(s.balance_sar);
+      }
       base += num(s.balance);
     }
-    return { yer, sar, base };
-  }, [filtered]);
+    return { yer: num(byCur["YER"]), sar: num(byCur["SAR"]), byCur, base };
+  }, [filtered, dynBalances, dynCurrencies]);
 
   const grouped = useMemo(() => {
     const g: Record<string, Move[]> = {};
@@ -328,30 +342,35 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
           currencyText: baseCode,
           kpis: [
             { label: "عدد الموردين", value: String(filtered.length) },
-            { label: "إجمالي أرصدة YER", value: `${fmt(listTotals.yer)} YER` },
-            { label: "إجمالي أرصدة SAR", value: `${fmt(listTotals.sar)} SAR` },
-            { label: `الإجمالي بالأساسية (${baseCode})`, value: `${fmt(listTotals.base)} ${baseCode}`, tone: "accent" },
+            ...dynCurrencies.slice(0, 2).map((cur) => ({
+              label: `إجمالي أرصدة ${cur}`,
+              value: `${fmt(listTotals.byCur[cur])} ${cur}`,
+            })),
+            { label: `الإجمالي بالأساسية (${baseCode})`, value: `${fmt(listTotals.base)} ${baseCode}`, tone: "accent" as const },
           ],
           sections: [
             {
               title: "قائمة الموردين",
               columns: [
-                { label: "الرمز", align: "center" },
+                { label: "الرمز", align: "center" as const },
                 { label: "اسم المورد" },
-                { label: "الهاتف", align: "center" },
-                { label: "رصيد YER", align: "left" },
-                { label: "رصيد SAR", align: "left" },
-                { label: `المعادل (${baseCode})`, align: "left" },
+                { label: "الهاتف", align: "center" as const },
+                ...dynCurrencies.map((cur) => ({ label: `رصيد ${cur}`, align: "left" as const })),
+                { label: `المعادل (${baseCode})`, align: "left" as const },
               ],
-              rows: filtered.map((s) => [
-                s.code,
-                s.name,
-                s.phone || "—",
-                fmt(s.balance_yer),
-                fmt(s.balance_sar),
-                fmt(s.balance),
-              ]),
-              footerRow: ["", "الإجمالي", "", fmt(listTotals.yer), fmt(listTotals.sar), fmt(listTotals.base)],
+              rows: filtered.map((s) => {
+                const m = dynBalances[s.id];
+                return [
+                  s.code,
+                  s.name,
+                  s.phone || "—",
+                  ...dynCurrencies.map((cur) =>
+                    fmt(m && Object.keys(m).length > 0 ? m[cur] : cur === "SAR" ? s.balance_sar : cur === "YER" ? s.balance_yer : 0)
+                  ),
+                  fmt(s.balance),
+                ];
+              }),
+              footerRow: ["", "الإجمالي", "", ...dynCurrencies.map((cur) => fmt(listTotals.byCur[cur])), fmt(listTotals.base)],
             },
           ],
         });
@@ -404,8 +423,19 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
   const handleExportCsv = () => {
     if (!selected) {
       const content = buildCsv(
-        ["الرمز", "الاسم", "الهاتف", "رصيد YER", "رصيد SAR", `الرصيد بالأساسية (${baseCode})`],
-        filtered.map((s) => [s.code, s.name, s.phone || "", fmt(s.balance_yer), fmt(s.balance_sar), fmt(s.balance)])
+        ["الرمز", "الاسم", "الهاتف", ...dynCurrencies.map((cur) => `رصيد ${cur}`), `الرصيد بالأساسية (${baseCode})`],
+        filtered.map((s) => {
+          const m = dynBalances[s.id];
+          return [
+            s.code,
+            s.name,
+            s.phone || "",
+            ...dynCurrencies.map((cur) =>
+              fmt(m && Object.keys(m).length > 0 ? m[cur] : cur === "SAR" ? s.balance_sar : cur === "YER" ? s.balance_yer : 0)
+            ),
+            fmt(s.balance),
+          ];
+        })
       );
       void exportCsv(content, `أرصدة-الموردين-${localDateStr()}.csv`);
       return;
@@ -499,9 +529,12 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
           <ReportSummary
             items={[
               { label: "عدد الموردين", value: String(filtered.length), color: colors.blue },
-              { label: "إجمالي YER", value: `${fmt(listTotals.yer)} YER`, color: colors.text },
-              { label: "إجمالي SAR", value: `${fmt(listTotals.sar)} SAR`, color: colors.text },
-              { label: `الإجمالي (${baseCode})`, value: `${fmt(listTotals.base)} ${baseCode}`, color: "#F97316" },
+              ...dynCurrencies.map((cur) => ({
+                label: `إجمالي ${cur}`,
+                value: `${fmt(listTotals.byCur[cur])} ${cur}`,
+                color: colors.text,
+              })),
+              { label: `المعادل (${baseCode})`, value: `${fmt(listTotals.base)} ${baseCode}`, color: "#F97316" },
             ]}
           />
           <Text style={[styles.section, { color: colors.text }]}>قائمة الموردين ({filtered.length})</Text>
@@ -509,7 +542,9 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
             <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد سجلات مطابقة</Text>
           ) : (
             filtered.map((s) => {
-              const showFallback = Math.abs(num(s.balance_yer)) < 0.005 && Math.abs(num(s.balance_sar)) < 0.005 && Math.abs(num(s.balance)) >= 0.005;
+              const m = dynBalances[s.id] || {};
+              const dynEntries = Object.entries(m).filter(([, v]) => Math.abs(num(v)) >= 0.005);
+              const showFallback = dynEntries.length === 0 && Math.abs(num(s.balance_yer)) < 0.005 && Math.abs(num(s.balance_sar)) < 0.005 && Math.abs(num(s.balance)) >= 0.005;
               return (
                 <Pressable
                   key={s.id}
@@ -523,7 +558,19 @@ export default function SuppliersReport({ onBack, initialSupplierId, targetNonce
                     </Text>
                   </View>
                   <View style={styles.rowLeft}>
-                    {showFallback ? (
+                    {dynEntries.length > 0 ? (
+                      dynEntries.map(([cur, val], idx) => (
+                        <Text
+                          key={cur}
+                          style={[
+                            idx === 0 ? styles.amount : styles.subAmount,
+                            { color: num(val) > 0 ? colors.danger : num(val) < 0 ? colors.success : colors.textMuted },
+                          ]}
+                        >
+                          {fmt(val)} {cur}
+                        </Text>
+                      ))
+                    ) : showFallback ? (
                       <Text style={[styles.amount, { color: num(s.balance) > 0 ? colors.danger : colors.success }]}>
                         {fmt(s.balance)} {baseCode}
                       </Text>

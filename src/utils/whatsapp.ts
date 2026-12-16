@@ -139,14 +139,24 @@ export async function sendPartyBalanceViaWhatsApp(party: {
   sar?: number;
   base?: number;
   baseCode?: string;
+  currencyBalances?: Record<string, number>;
 }): Promise<void> {
   const settings = await getSettings();
   const company = settings.companyNameAr || "فلوكس";
   const roleLabel = party.kind === "customer" ? "العميل" : "المورد";
 
   const balParts: string[] = [];
-  if (Math.abs(Number(party.yer || 0)) >= 0.01) balParts.push(`• *${fmtNum(party.yer)} YER*`);
-  if (Math.abs(Number(party.sar || 0)) >= 0.01) balParts.push(`• *${fmtNum(party.sar)} SAR*`);
+  if (party.currencyBalances && Object.keys(party.currencyBalances).length > 0) {
+    for (const [cur, val] of Object.entries(party.currencyBalances)) {
+      if (Math.abs(Number(val || 0)) >= 0.01) {
+        balParts.push(`• *${fmtNum(val)} ${cur}*`);
+      }
+    }
+  }
+  if (!balParts.length) {
+    if (Math.abs(Number(party.yer || 0)) >= 0.01) balParts.push(`• *${fmtNum(party.yer)} YER*`);
+    if (Math.abs(Number(party.sar || 0)) >= 0.01) balParts.push(`• *${fmtNum(party.sar)} SAR*`);
+  }
   if (!balParts.length) {
     balParts.push(`• *${fmtNum(party.base || 0)} ${party.baseCode || "YER"}*`);
   }
@@ -195,4 +205,27 @@ export async function sendStatementSummaryViaWhatsApp(params: {
   ].join("\n");
 
   await openWhatsAppChat(params.phone, msg);
+}
+
+export async function sendOverdueReminderViaWhatsApp(params: {
+  name: string;
+  phone?: string | null;
+  currency: string;
+  totalDue: number;
+  overdueOver30: number;
+  oldestDays: number;
+}): Promise<void> {
+  const settings = await getSettings();
+  const company = settings.companyNameAr || "فلوكس";
+  const lines = [
+    `*${company}*`,
+    `السلام عليكم الأخ الكريم *${params.name}*،`,
+    "",
+    `نود تذكيركم بلطف بوجود رصيد مستحق بقيمة: *${fmtNum(params.totalDue)} ${params.currency}*`,
+  ];
+  if (params.overdueOver30 > 0.01) {
+    lines.push(`(منها *${fmtNum(params.overdueOver30)} ${params.currency}* متأخرة لأكثر من 30 يوماً، وأقدم فاتورة منذ ${params.oldestDays} يوماً).`);
+  }
+  lines.push("", "نقدّر تعاونكم وتكرمكم بالسداد في أقرب وقت.", settings.invoiceFooterText?.trim() || "شكراً لتعاملكم معنا");
+  await openWhatsAppChat(params.phone, lines.join("\n"));
 }
