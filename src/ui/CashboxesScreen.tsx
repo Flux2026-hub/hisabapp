@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 16, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 21, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, marginBottom: 12, lineHeight: 18, textAlign: "left", width: "100%" },
   tabs: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6, marginBottom: 10 },
   tab: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },

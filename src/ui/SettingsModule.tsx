@@ -520,7 +520,7 @@ const styles = StyleSheet.create({
   scrollContent: { paddingBottom: 40, paddingHorizontal: 8 },
   back: { alignSelf: "flex-end", paddingVertical: 10 },
   backText: { fontWeight: "800", textAlign: "right", fontSize: 13 },
-  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, marginBottom: 14, lineHeight: 18, textAlign: "right", width: "100%" },
   tabs: { flexDirection: "row-reverse", gap: 6, marginBottom: 16, flexWrap: "wrap" },
   tab: { flex: 1, minWidth: 80, paddingVertical: 10, paddingHorizontal: 6, borderRadius: 10, borderWidth: 1.2, alignItems: "center" },

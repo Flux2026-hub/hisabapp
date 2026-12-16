@@ -30,7 +30,7 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     color: "#FFF",
-    fontFamily: "Alexandria-Black",
+    fontFamily: "IBMPlexSansArabic-Bold",
     fontSize: 15,
   },
   brandSub: {

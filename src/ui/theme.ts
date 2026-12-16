@@ -27,7 +27,7 @@ export const COLORS = {
 };
 
 export const FONTS = {
-  heading: "Alexandria-Black",
+  heading: "IBMPlexSansArabic-Bold",
   subheading: "IBMPlexSansArabic-Bold",
   body: "IBMPlexSansArabic",
   numbers: "Cairo-Bold",

@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 16, paddingTop: 20, paddingBottom: 40 },
   back: { paddingVertical: 10, alignSelf: "flex-start", marginBottom: 8 },
   backText: { textAlign: "left", fontWeight: "700" },
-  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 22, marginBottom: 6, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, marginBottom: 20, lineHeight: 18, textAlign: "left", width: "100%" },
   label: { fontSize: 12, marginBottom: 5, fontWeight: "700", textAlign: "right", width: "100%" },
   input: { borderWidth: 1.2, borderRadius: 12, padding: 13, fontSize: 14, fontWeight: "600", textAlign: "right", width: "100%" },

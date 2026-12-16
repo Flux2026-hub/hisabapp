@@ -1405,7 +1405,7 @@ const styles = StyleSheet.create({
   scrollContainer: { backgroundColor: "transparent", paddingHorizontal: 8, paddingTop: 14, paddingBottom: 44 },
   back: { alignSelf: "flex-end", paddingVertical: 8, marginBottom: 4 },
   backText: { fontWeight: "700", fontSize: 13, textAlign: "right" },
-  screenTitle: { fontSize: 21, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 21, marginBottom: 12, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   headerBox: { flexDirection: "row-reverse", gap: 8, marginBottom: 12 },
   label: { fontSize: 12, marginTop: 8, marginBottom: 4, textAlign: "right", width: "100%", fontWeight: "600" },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14, textAlign: "right", width: "100%" },

@@ -323,6 +323,6 @@ const styles = StyleSheet.create({
   tile: { flexDirection: "column", alignItems: "center", justifyContent: "center", borderRadius: 16, paddingVertical: 20, paddingHorizontal: 10, minWidth: "30%", flexGrow: 1, flexBasis: "30%", shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },
   iconCircle: { width: 56, height: 56, borderRadius: 28, justifyContent: "center", alignItems: "center", marginBottom: 12 },
   tileText: { fontSize: 13, fontFamily: "CodecBold", textAlign: "center" },
-  sectionLabel: { fontSize: 14, fontFamily: "Alexandria-Black", textAlign: "left", width: "100%", marginBottom: 8 },
+  sectionLabel: { fontSize: 14, fontFamily: "IBMPlexSansArabic-Bold", textAlign: "left", width: "100%", marginBottom: 8 },
   sectionDivider: { marginBottom: 15, height: 1, width: "100%" },
 });

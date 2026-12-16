@@ -202,7 +202,7 @@ export default function BalanceSheetReport({ onBack }: { onBack: () => void }) {
 
       const html = await buildReportPdfHtml({
         title: "الميزانية العمومية (قائمة المركز المالي)",
-        subtitle: `كما في تاريخ ${asOf} · ${grouped.balanced ? "متوازنة ✓" : `فرق توازن ${fmt(Math.abs(grouped.diff))} ${baseCode}`}`,
+        subtitle: `كما في تاريخ ${asOf} · ${grouped.balanced ? "متوازنة ✓" : `فرق توازن ${fmt(Math.abs(grouped.diff))} ${baseCode}`}${notes.length ? ` · ${notes.join(" · ")}` : ""}`,
         currencyText: baseCode,
         kpis: [
           { label: "إجمالي الأصول", value: `${fmt(grouped.totalAssets)} ${baseCode}`, tone: "accent" },
@@ -254,7 +254,6 @@ export default function BalanceSheetReport({ onBack }: { onBack: () => void }) {
             footerRow: ["", "إجمالي الخصوم وحقوق الملكية", "", fmt(grouped.totalLiabAndEquity)],
           },
         ],
-        notes,
       });
       await exportPdf(html, `الميزانية-العمومية-${asOf}.pdf`);
     } catch (e) {

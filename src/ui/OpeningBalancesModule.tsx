@@ -508,7 +508,7 @@ const styles = StyleSheet.create({
   scrollContainer: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
   back: { paddingVertical: 8, marginBottom: 6, alignSelf: "flex-start" },
   backText: { textAlign: "left", fontWeight: "700" },
-  title: { fontSize: 21, marginBottom: 6, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
+  title: { fontSize: 21, marginBottom: 6, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, lineHeight: 18, marginBottom: 12, textAlign: "right", width: "100%" },
   sectionTitle: { fontSize: 15, fontFamily: "CodecBold", marginTop: 18, marginBottom: 8, textAlign: "right", width: "100%" },
   switchRow: { flexDirection: "row-reverse", gap: 8, marginBottom: 12 },

@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
   container: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 40 },
   backWrap: { paddingVertical: 8, alignSelf: "flex-start" },
   back: { fontWeight: "700", fontSize: 13 },
-  screenTitle: { fontSize: 21, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 21, marginBottom: 4, textAlign: "left", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, lineHeight: 18, marginBottom: 12, textAlign: "left", width: "100%" },
   backupCard: { borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12, gap: 10 },
   backupBtn: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: 9 },

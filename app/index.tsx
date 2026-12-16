@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
   scrollBackground: { paddingVertical: 16, paddingHorizontal: 16 },
   desktopContent: { maxWidth: 1200, alignSelf: "center", width: "100%" }, 
   transparentScreen: { backgroundColor: "transparent", paddingHorizontal: 4 },
-  title: { fontSize: 24, textAlign: "left", marginTop: 7, fontFamily: "Alexandria-Black", width: "100%" },
+  title: { fontSize: 24, textAlign: "left", marginTop: 7, fontFamily: "IBMPlexSansArabic-Bold", width: "100%" },
   hint: { fontSize: 12, textAlign: "left", marginVertical: 8, width: "100%" },
   kpiGrid: { flexDirection: "row-reverse", flexWrap: "wrap", justifyContent: "space-between", marginTop: 10, marginBottom: 0 },
   kpiCard: { width: "48%", borderRadius: 16, padding: 14, marginBottom: 12, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },

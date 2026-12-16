@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   scrollContainer: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 40 },
   back: { paddingVertical: 8, alignSelf: "flex-end", marginBottom: 4 },
   backText: { fontWeight: "700", fontSize: 13 },
-  screenTitle: { fontSize: 22, fontFamily: "Alexandria-Black", textAlign: "right", width: "100%" },
+  screenTitle: { fontSize: 22, fontFamily: "IBMPlexSansArabic-Bold", textAlign: "right", width: "100%" },
   hint: { fontSize: 12, marginTop: 4, marginBottom: 14, textAlign: "right", width: "100%" },
   grid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 10 },
   card: {

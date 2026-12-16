@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   back: { paddingVertical: 10, marginBottom: 6, alignSelf: "flex-end" },
   backText: { fontWeight: "700", textAlign: "right", fontSize: 14 },
   card: { borderRadius: 16, padding: 16, borderWidth: 1 },
-  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "right", width: "100%", fontFamily: "Alexandria-Black" },
+  screenTitle: { fontSize: 22, marginBottom: 4, textAlign: "right", width: "100%", fontFamily: "IBMPlexSansArabic-Bold" },
   hint: { fontSize: 12, marginBottom: 12, textAlign: "right", width: "100%" },
   sectionHeader: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", marginTop: 8, marginBottom: 8 },
   sectionTitle: { fontSize: 16, textAlign: "right", fontFamily: "CodecBold" },
