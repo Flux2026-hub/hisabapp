@@ -54,6 +54,7 @@ type Props = {
   onBack: () => void;
   onSelect: (id: string) => void;
   onOpenCalculator: () => void;
+  onOpenVoice?: () => void;
   navHeight: number;
 };
 
@@ -66,6 +67,7 @@ export default function QuickNavBar({
   onBack,
   onSelect,
   onOpenCalculator,
+  onOpenVoice,
   navHeight,
 }: Props) {
   const { colors } = useTheme();
@@ -148,6 +150,28 @@ export default function QuickNavBar({
                 {currentTitle}
               </Text>
             </View>
+
+            {onOpenVoice && (
+              <Pressable
+                android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}
+                onPress={() => {
+                  onClose();
+                  onOpenVoice();
+                }}
+                style={({ pressed }) => [
+                  styles.floatingPill,
+                  { backgroundColor: pillBg },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="microphone-outline"
+                  size={16}
+                  color="#1E40AF"
+                />
+                <Text style={[styles.pillText, { color: colors.text }]}>الصوت</Text>
+              </Pressable>
+            )}
 
             <Pressable
               android_ripple={{ color: "rgba(148,163,184,0.16)", borderless: false }}

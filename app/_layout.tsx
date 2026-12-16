@@ -33,24 +33,44 @@ export default function RootLayout() {
   const isProcessingRef = useRef(false);
 
   useEffect(() => {
-    let intervalId: NodeJS.Timeout;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let isActiveApp = true;
+    let isMounted = true;
+    let lastReminderCheck = 0;
 
-    const fetchCommands = async () => {
-      if (isProcessingRef.current) return;
-      isProcessingRef.current = true;
-      try {
-        await checkTelegramCommands();
-        await checkReminders();
-      } catch (e) {
-        console.error("Bot check error:", e);
-      } finally {
-        isProcessingRef.current = false;
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
       }
     };
 
-    const startPolling = () => {
-      if (intervalId) clearInterval(intervalId);
-      intervalId = setInterval(fetchCommands, 10000);
+    const runPollCycle = async () => {
+      if (!isMounted || !isActiveApp) return;
+      if (isProcessingRef.current) {
+        stopPolling();
+        pollTimer = setTimeout(runPollCycle, 1200);
+        return;
+      }
+      isProcessingRef.current = true;
+      let hadError = false;
+      try {
+        await checkTelegramCommands();
+        const now = Date.now();
+        if (now - lastReminderCheck >= 60_000) {
+          lastReminderCheck = now;
+          await checkReminders();
+        }
+      } catch (e) {
+        hadError = true;
+        console.error("Bot check error:", e);
+      } finally {
+        isProcessingRef.current = false;
+        if (isMounted && isActiveApp) {
+          stopPolling();
+          pollTimer = setTimeout(runPollCycle, hadError ? 4000 : 800);
+        }
+      }
     };
 
     (async () => {
@@ -64,8 +84,7 @@ export default function RootLayout() {
 
         runAutoBackup().catch(console.error);
         checkAndSendAutoBackup().catch(console.error);
-        fetchCommands();
-        startPolling();
+        void runPollCycle();
 
       } catch (e: any) {
         console.error("DB Error:", e);
@@ -78,14 +97,19 @@ export default function RootLayout() {
 
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
-        startPolling();
+        isActiveApp = true;
+        stopPolling();
+        void runPollCycle();
       } else {
-        if (intervalId) clearInterval(intervalId);
+        isActiveApp = false;
+        stopPolling();
       }
     });
 
     return () => {
-      if (intervalId) clearInterval(intervalId);
+      isMounted = false;
+      isActiveApp = false;
+      stopPolling();
       subscription.remove();
     };
   }, []);

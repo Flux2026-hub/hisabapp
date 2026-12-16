@@ -9,6 +9,7 @@ import SettingsModule from "../src/ui/SettingsModule";
 import GlobalSearchModal, { SearchNavigateAction } from "../src/ui/components/GlobalSearchModal";
 import QuickNavBar, { QUICK_NAV_ITEMS } from "../src/ui/components/QuickNavBar";
 import CalculatorModal from "../src/ui/components/CalculatorModal";
+import VoiceAssistantModal from "../src/ui/components/VoiceAssistantModal";
 import PromoCarousel from "../src/ui/components/PromoCarousel";
 import { FONTS } from "../src/ui/theme";
 import { sqlite } from "../src/db/local";
@@ -66,6 +67,7 @@ export default function HomeScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [navHeight, setNavHeight] = useState(84);
   const [sarRate, setSarRate] = useState(140);
   const scrollRef = useRef<ScrollView>(null);
@@ -448,11 +450,16 @@ export default function HomeScreen() {
           setQuickNavOpen(false);
           setCalcOpen(true);
         }}
+        onOpenVoice={() => {
+          setQuickNavOpen(false);
+          setVoiceOpen(true);
+        }}
         navHeight={navHeight}
       />
 
       {/* 5. الآلة الحاسبة السريعة */}
       <CalculatorModal visible={calcOpen} onClose={() => setCalcOpen(false)} />
+      <VoiceAssistantModal visible={voiceOpen} onClose={() => setVoiceOpen(false)} />
 
       {/* 5. البحث الشامل مع التنقل المباشر والاستعراض */}
       <GlobalSearchModal

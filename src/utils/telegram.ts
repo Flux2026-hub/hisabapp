@@ -1,10 +1,11 @@
+import { getGeminiApiKey } from "./geminiKey";
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Contacts from "expo-contacts/legacy";
 import * as Print from "expo-print";
 import { sqlite } from "../db/local";
-import { parseArabicCommand } from "./gemini";
+import { parseArabicCommand, parseArabicVoiceCommand, normalizeArabic } from "./gemini";
 import { postVoucher } from "./accountingPostings";
 
 const TOKEN_KEY = 'tg_token';
@@ -404,29 +405,77 @@ const processTextCommand = async (text: string) => {
   }
 };
 
-const processVoiceCommand = async (voice: any, token: string) => {
+const sendTypingAction = async (token: string, chatId: string) => {
   try {
-    await sendTelegramMessage("🎤 جاري تحليل الرسالة الصوتية...");
+    await fetch(`https://api.telegram.org/bot${token}/sendChatAction`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, action: "typing" }),
+    });
+  } catch {}
+};
+
+const formatVoiceError = (error: any): string => {
+  const msg = String(error?.message || error || "").trim();
+  if (msg.includes("مفتاح") || msg.includes("API_KEY_INVALID")) {
+    return "مفتاح Gemini API غير مضبوط أو غير صالح (تحقق منه في الإعدادات).";
+  }
+  if (msg.includes("429") || msg.toLowerCase().includes("quota")) {
+    return "تم بلوغ حد طلبات Gemini المؤقت، انتظر دقيقة وأعد المحاولة.";
+  }
+  if (msg.includes("Network") || msg.includes("Failed to fetch")) {
+    return "تعذر الاتصال بخادم Gemini (تحقق من الإنترنت أو VPN).";
+  }
+  return msg ? msg.slice(0, 140) : "حدث خطأ غير متوقع أثناء تحليل الصوت.";
+};
+
+const processVoiceCommand = async (voice: any, token: string, chatId?: string, mimeType = "audio/ogg") => {
+  let localPath: string | null = null;
+  try {
+    if (chatId) void sendTypingAction(token, chatId);
     const fileRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${voice.file_id}`);
     const fileData = await fileRes.json();
-    if (!fileData.ok) throw new Error("تعذر الحصول على الملف");
+    if (!fileData.ok || !fileData.result?.file_path) throw new Error("تعذر الحصول على الملف الصوتي من تليجرام");
+
+    const ext = mimeType.includes("mpeg") || mimeType.includes("mp3") ? "mp3" : mimeType.includes("mp4") || mimeType.includes("m4a") ? "m4a" : "ogg";
     const audioUrl = `https://api.telegram.org/file/bot${token}/${fileData.result.file_path}`;
-    const localPath = FileSystem.cacheDirectory + `voice_${Date.now()}.ogg`;
+    localPath = FileSystem.cacheDirectory + `voice_${Date.now()}.${ext}`;
     await FileSystem.downloadAsync(audioUrl, localPath);
+
     const base64Audio = await FileSystem.readAsStringAsync(localPath, { encoding: FileSystem.EncodingType.Base64 });
-    const { GoogleGenerativeAI } = require("@google/generative-ai");
-    const geminiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
-    if (!geminiKey) throw new Error("مفتاح الذكاء الاصطناعي غير مضبوط في الإعدادات");
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-    const result = await model.generateContent(["استمع لهذه الرسالة الصوتية العربية وحولها إلى نص مكتوب فقط، دون أي تعليق أو إضافة.", { inlineData: { data: base64Audio, mimeType: "audio/ogg" } }]);
-    const transcribedText = result.response.text().trim();
-    await FileSystem.deleteAsync(localPath, { idempotent: true });
-    if (!transcribedText) throw new Error("لم يتمكن الذكاء الاصطناعي من فهم الصوت");
-    await sendTelegramMessage(`📝 سمعتك تقول: "${transcribedText}"\n⏳ جاري التنفيذ...`);
-    await processTextCommand(transcribedText);
+    if (chatId) void sendTypingAction(token, chatId);
+
+    // طلب واحد فقط إلى Gemini: تفريغ الصوت + استخراج الأمر المحاسبي مع سياق بيانات التطبيق
+    const { transcript } = await parseArabicVoiceCommand(base64Audio, mimeType);
+    if (!transcript) throw new Error("لم يتمكن الذكاء الاصطناعي من سماع كلام واضح في الرسالة");
+
+    await sendTelegramMessage(`🎤 "${transcript}"`);
+
+    // دعم أوامر التذكير الصوتية أيضاً
+    if (transcript.startsWith("ذكرني")) {
+      const remMatch = transcript.match(/ذكرني\s+(.+?)\s+بعد\s+(\d+)\s+(?:أيام|ايام|يوم)/);
+      if (remMatch) {
+        const title = remMatch[1].trim();
+        const days = parseInt(remMatch[2], 10);
+        const dueDate = Date.now() + days * 24 * 60 * 60 * 1000;
+        const id = `REM-${Date.now()}`;
+        await sqlite.runAsync(
+          "INSERT INTO reminders (id, title, due_date, is_sent, created_at) VALUES (?, ?, ?, 0, ?)",
+          [id, title, dueDate, Date.now()]
+        );
+        await sendTelegramMessage(`✅ تم إضافة التذكير:\n📝 ${title}\n📅 بعد ${days} أيام (${new Date(dueDate).toLocaleDateString("ar-YE")})`);
+        return;
+      }
+    }
+
+    // processTextCommand سيقرأ التحليل الجاهز من الكاش فوراً بدون استدعاء ثانٍ لـ Gemini
+    await processTextCommand(transcript);
   } catch (error) {
-    await sendTelegramMessage(`❌ تعذر معالجة الصوت.`);
+    await sendTelegramMessage(`❌ تعذر معالجة الصوت: ${formatVoiceError(error)}`);
+  } finally {
+    if (localPath) {
+      await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(() => {});
+    }
   }
 };
 
@@ -470,6 +519,19 @@ const findCashbox = async (cashboxName?: string) => {
       [`%${cashboxName}%`]
     );
     if (anyMatch) return anyMatch;
+    // مطابقة مرنة بعد تطبيع الحروف العربية (أ/ا، ة/ه، ى/ي)
+    const targetNorm = normalizeArabic(cashboxName);
+    if (targetNorm) {
+      const allBoxes: any[] = (await sqlite.getAllAsync(
+        "SELECT id, name, currency_code, account_code, cashbox_type FROM cashboxes WHERE account_code IS NOT NULL AND account_code != ''"
+      )) || [];
+      const tokens = targetNorm.split(" ").filter((t) => t.length >= 2);
+      const normMatch =
+        allBoxes.find((b) => normalizeArabic(b.name).includes(targetNorm)) ||
+        allBoxes.find((b) => tokens.length > 0 && tokens.every((t) => normalizeArabic(b.name).includes(t))) ||
+        allBoxes.find((b) => tokens.some((t) => normalizeArabic(b.name).includes(t)));
+      if (normMatch) return normMatch;
+    }
   }
   const yemeni: any = await sqlite.getFirstAsync(
     "SELECT id, name, currency_code, account_code FROM cashboxes WHERE cashbox_type = 'analytical' AND account_code IS NOT NULL AND account_code != '' AND (name LIKE '%نقدي%' OR name LIKE '%يمني%' OR name LIKE '%كاش%' OR currency_code = 'YER') LIMIT 1"
@@ -484,20 +546,25 @@ const findCashbox = async (cashboxName?: string) => {
   );
 };
 
+let telegramSchemaReady = false;
+
 export const checkTelegramCommands = async () => {
   try {
     const { token, chatId } = await getTelegramSettings();
     if (!token || !chatId) return;
 
-    // ترحيل الجداول
-    try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_amount REAL;"); } catch(e) {}
-    try { await sqlite.execAsync("ALTER TABLE customers ADD COLUMN updated_at INTEGER;"); } catch(e) {}
-    try { await sqlite.execAsync("CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, title TEXT NOT NULL, due_date INTEGER NOT NULL, is_sent INTEGER DEFAULT 0, created_at INTEGER NOT NULL);"); } catch(e) {}
+    // ترحيل الجداول مرة واحدة فقط في الجلسة لتسريع الاستجابة
+    if (!telegramSchemaReady) {
+      try { await sqlite.execAsync("ALTER TABLE vouchers ADD COLUMN party_amount REAL;"); } catch(e) {}
+      try { await sqlite.execAsync("ALTER TABLE customers ADD COLUMN updated_at INTEGER;"); } catch(e) {}
+      try { await sqlite.execAsync("CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, title TEXT NOT NULL, due_date INTEGER NOT NULL, is_sent INTEGER DEFAULT 0, created_at INTEGER NOT NULL);"); } catch(e) {}
+      telegramSchemaReady = true;
+    }
 
     const lastUpdateId = await AsyncStorage.getItem(LAST_UPDATE_ID_KEY);
     const offset = lastUpdateId ? parseInt(lastUpdateId, 10) + 1 : 0;
 
-    const url = `https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=5`;
+    const url = `https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=8`;
     const response = await fetch(url);
     const data = await response.json();
 
@@ -555,11 +622,21 @@ export const checkTelegramCommands = async () => {
           }
         }
 
-        // معالجة النصوص العادية
+        // حفظ رقم التحديث قبل التنفيذ لمنع تكرار العملية لو أُغلق التطبيق أثناء المعالجة
+        await AsyncStorage.setItem(LAST_UPDATE_ID_KEY, String(update.update_id));
+        void sendTypingAction(token, String(chatId));
         await processTextCommand(txt);
+        continue;
       }
       else if (message.voice) {
-        await processVoiceCommand(message.voice, token);
+        await AsyncStorage.setItem(LAST_UPDATE_ID_KEY, String(update.update_id));
+        await processVoiceCommand(message.voice, token, String(chatId), message.voice.mime_type || "audio/ogg");
+        continue;
+      }
+      else if (message.audio) {
+        await AsyncStorage.setItem(LAST_UPDATE_ID_KEY, String(update.update_id));
+        await processVoiceCommand(message.audio, token, String(chatId), message.audio.mime_type || "audio/mpeg");
+        continue;
       }
 
       await AsyncStorage.setItem(LAST_UPDATE_ID_KEY, String(update.update_id));
