@@ -16,6 +16,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'com.flux.hisabapp.v3',
+    softwareKeyboardLayoutMode: 'resize',
     adaptiveIcon: {
       foregroundImage: './assets/images/icon-adaptive-fg.png',
       backgroundColor: '#0B2545',
@@ -28,6 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    './plugins/withSamsungDex',
     'expo-font',
     'expo-sqlite',
     'expo-secure-store',

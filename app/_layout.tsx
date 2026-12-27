@@ -7,6 +7,7 @@ import { initializeLocalDatabase, sqlite } from "../src/db/local";
 import LockScreen, { isSessionActive } from "../src/ui/LockScreen";
 import { ThemeProvider } from "../src/ui/ThemeContext";
 import { ToastProvider } from "../src/ui/ToastContext";
+import AppShell from "../src/ui/AppShell";
 import { runAutoBackup } from "../src/utils/autoBackup";
 import { checkAndSendAutoBackup } from "../src/utils/telegramAutoBackup";
 import { checkTelegramCommands, checkReminders } from "../src/utils/telegram";
@@ -131,16 +132,22 @@ export default function RootLayout() {
   }
 
   if (!unlocked) {
-    return <LockScreen onUnlock={() => setUnlocked(true)} />;
+    return (
+      <AppShell>
+        <LockScreen onUnlock={() => setUnlocked(true)} />
+      </AppShell>
+    );
   }
 
   return (
     <ThemeProvider>
-      <ToastProvider>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-        </Stack>
-      </ToastProvider>
+      <AppShell>
+        <ToastProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+          </Stack>
+        </ToastProvider>
+      </AppShell>
     </ThemeProvider>
   );
 }
