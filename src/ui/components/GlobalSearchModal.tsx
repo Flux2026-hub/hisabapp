@@ -16,6 +16,7 @@ import {
 import InvoicePreviewModal from "./InvoicePreviewModal";
 import VoucherPreviewModal, { VoucherPreviewData } from "./VoucherPreviewModal";
 import JournalPreviewModal, { JournalPreviewData } from "./JournalPreviewModal";
+import { useResponsive } from "../useResponsive";
 
 export type SearchNavigateAction =
   | { type: "customer_statement"; id: string }
@@ -50,6 +51,7 @@ type Props = {
 
 export default function GlobalSearchModal({ visible, onClose, onNavigate }: Props) {
   const { colors } = useTheme();
+  const { isTabletOrDex, modalMaxWidth, height } = useResponsive();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -343,7 +345,7 @@ export default function GlobalSearchModal({ visible, onClose, onNavigate }: Prop
   return (
     <Modal visible={visible} animationType="fade" transparent={true} onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+        <View style={[styles.modalContent, { backgroundColor: colors.surface }, isTabletOrDex && { width: "92%", maxWidth: modalMaxWidth, alignSelf: "center", marginHorizontal: 0 }]}>
           <View style={[styles.searchBar, { backgroundColor: colors.bg, borderColor: colors.border }]}>
             <MaterialCommunityIcons name="magnify" size={24} color={colors.textMuted} />
             <TextInput
@@ -368,7 +370,7 @@ export default function GlobalSearchModal({ visible, onClose, onNavigate }: Prop
           {loading ? (
             <ActivityIndicator size="large" color={colors.blue} style={{ marginTop: 20 }} />
           ) : (
-            <ScrollView style={{ maxHeight: 420, marginTop: 10 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ maxHeight: isTabletOrDex ? Math.min(Math.round(height * 0.62), 580) : 420, marginTop: 10 }} keyboardShouldPersistTaps="handled">
               {results.length === 0 && query.length >= 2 ? (
                 <Text style={[styles.empty, { color: colors.textMuted }]}>لا توجد نتائج مطابقة</Text>
               ) : results.length === 0 ? (
@@ -446,7 +448,7 @@ export default function GlobalSearchModal({ visible, onClose, onNavigate }: Prop
       {/* نافذة اختيار نموذج الطباعة للفاتورة */}
       <Modal visible={!!tplPicker} transparent animationType="fade" onRequestClose={() => setTplPicker(null)}>
         <View style={styles.tplOverlay}>
-          <View style={[styles.tplBox, { backgroundColor: colors.surface }]}>
+          <View style={[styles.tplBox, { backgroundColor: colors.surface }, isTabletOrDex && { maxWidth: Math.min(modalMaxWidth, 540), alignSelf: "center" }]}>
             <Text style={[styles.tplTitle, { color: colors.text }]}>
               {tplPicker?.mode === "share" ? "اختر نموذج الفاتورة (PDF)" : "اختر نموذج الفاتورة للطباعة"}
             </Text>

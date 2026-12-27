@@ -13,6 +13,7 @@ import SalesItemPicker from "./components/SalesItemPicker";
 import { sendTelegramMessage } from "../utils/telegram";
 import { postSalesInvoice, removeJournalPosting } from "../utils/accountingPostings";
 import { sendInvoiceViaWhatsApp } from "../utils/whatsapp";
+import { useResponsive } from "./useResponsive";
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const toLocalDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -31,6 +32,7 @@ type InvoiceLine = { key: string; itemId: string; itemName: string; itemSku: str
 
 export default function SalesInv({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const [customers, setCustomers] = useState<Row[]>([]);
   const [currencies, setCurrencies] = useState<Row[]>([]);
   const [cashboxes, setCashboxes] = useState<Row[]>([]);
@@ -724,7 +726,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
       {/* ✅ نافذة تفاصيل الفاتورة */}
       <Modal visible={!!selectedInvoice} transparent animationType="fade" onRequestClose={() => setSelectedInvoice(null)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }, isTabletOrDex && { maxWidth: Math.min(modalMaxWidth, 560), alignSelf: "center" }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>تفاصيل الفاتورة</Text>
 
             {selectedInvoice && (
@@ -753,7 +755,7 @@ export default function SalesInv({ onBack, isActive = true }: { onBack: () => vo
       {/* نافذة اختيار نموذج الطباعة / المشاركة */}
       <Modal visible={!!tplPicker} transparent animationType="fade" onRequestClose={() => setTplPicker(null)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }, isTabletOrDex && { maxWidth: Math.min(modalMaxWidth, 560), alignSelf: "center" }]}>
             <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 6 }]}>
               {tplPicker?.mode === "share" ? "اختر نموذج الفاتورة (PDF)" : "اختر نموذج الفاتورة للطباعة"}
             </Text>

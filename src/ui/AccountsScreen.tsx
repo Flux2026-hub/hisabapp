@@ -9,6 +9,7 @@ import { useTheme } from "./ThemeContext";
 import DateRangePicker from "./reports/components/DateRangePicker";
 import { printHtml } from "../utils/printDocument";
 import { getLogoBase64 } from "../utils/logoBase64";
+import { useResponsive } from "./useResponsive";
 
 type Row = any;
 type AccountType = "asset" | "liability" | "equity" | "revenue" | "expense";
@@ -32,6 +33,7 @@ const TYPE_MAP: Record<string, AccountType> = {
 
 export default function AccountsScreen({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const [rows, setRows] = useState<Row[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AccountType>("asset");
@@ -379,7 +381,7 @@ export default function AccountsScreen({ onBack, isActive = true }: { onBack: ()
       {/* ✅ نافذة تفاصيل الحساب */}
       <Modal visible={!!selectedAccount} transparent animationType="fade" onRequestClose={() => setSelectedAccount(null)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }, isTabletOrDex && { maxWidth: Math.min(modalMaxWidth, 560), alignSelf: "center" }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>تفاصيل الحساب</Text>
 
             {loadingDetails && <Text style={{ textAlign: "center", color: colors.textMuted, marginVertical: 20 }}>جارٍ التحميل...</Text>}

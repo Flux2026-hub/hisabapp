@@ -4,6 +4,8 @@ import { Pressable } from "./AutoGradient";
 import { InvoicePrintData, InvoicePrintLine } from "../../utils/printDocument";
 import { AppSettings, DEFAULT_SETTINGS, getSettings } from "../../utils/getSettings";
 import { getLogoBase64 } from "../../utils/logoBase64";
+import { useResponsive } from "../useResponsive";
+import AppShell from "../AppShell";
 
 type Props = {
   visible: boolean;
@@ -39,6 +41,7 @@ export default function InvoicePreviewModal({
   onSharePdf,
   onWhatsApp,
 }: Props) {
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [logoUri, setLogoUri] = useState<string | null>(null);
 
@@ -94,6 +97,7 @@ export default function InvoicePreviewModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <AppShell>
       <SafeAreaView style={styles.root}>
         {/* الشريط العلوي للتحكم السريع */}
         <View style={styles.topBar}>
@@ -125,7 +129,7 @@ export default function InvoicePreviewModal({
 
         {/* ورقة الفاتورة */}
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollBody}>
-          <View style={styles.paper}>
+          <View style={[styles.paper, isTabletOrDex && { width: "100%", maxWidth: modalMaxWidth, alignSelf: "center" }]}>
             {/* شريط علوي زخرفي بلون الهوية */}
             <View style={styles.accentStrip}>
               <View style={styles.accentNavy} />
@@ -364,6 +368,7 @@ export default function InvoicePreviewModal({
           </View>
         </ScrollView>
       </SafeAreaView>
+      </AppShell>
     </Modal>
   );
 }

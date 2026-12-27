@@ -3,6 +3,8 @@ import { Image, Modal, SafeAreaView, ScrollView, StyleSheet, Text, View } from "
 import { Pressable } from "./AutoGradient";
 import { AppSettings, DEFAULT_SETTINGS, getSettings } from "../../utils/getSettings";
 import { getLogoBase64 } from "../../utils/logoBase64";
+import { useResponsive } from "../useResponsive";
+import AppShell from "../AppShell";
 
 export type JournalPreviewLine = {
   accountCode: string;
@@ -68,6 +70,7 @@ export default function JournalPreviewModal({
   onPrint,
   onSharePdf,
 }: Props) {
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [logoUri, setLogoUri] = useState<string | null>(null);
 
@@ -110,6 +113,7 @@ export default function JournalPreviewModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <AppShell>
       <SafeAreaView style={styles.root}>
         {/* الشريط العلوي */}
         <View style={styles.topBar}>
@@ -136,7 +140,7 @@ export default function JournalPreviewModal({
 
         {/* ورقة القيد */}
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollBody}>
-          <View style={styles.paper}>
+          <View style={[styles.paper, isTabletOrDex && { width: "100%", maxWidth: modalMaxWidth, alignSelf: "center" }]}>
             <View style={styles.accentStrip}>
               <View style={styles.accentNavy} />
               <View style={styles.accentOrange} />
@@ -352,6 +356,7 @@ export default function JournalPreviewModal({
           </View>
         </ScrollView>
       </SafeAreaView>
+      </AppShell>
     </Modal>
   );
 }

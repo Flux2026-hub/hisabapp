@@ -12,6 +12,7 @@ import { useTheme } from "./ThemeContext";
 import PurchaseItemPicker from "./components/PurchaseItemPicker";
 import { postPurchaseInvoice, removeJournalPosting } from "../utils/accountingPostings";
 import { sendInvoiceViaWhatsApp } from "../utils/whatsapp";
+import { useResponsive } from "./useResponsive";
 
 type Row = any;
 type PaymentType = "cash" | "credit";
@@ -30,6 +31,7 @@ const parseLocalDateMs = (ymd: string) => {
 
 export default function PurchaseInv({ onBack, isActive = true }: { onBack: () => void; isActive?: boolean }) {
   const { colors } = useTheme();
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const [suppliers, setSuppliers] = useState<Row[]>([]);
   const [currencies, setCurrencies] = useState<Row[]>([]);
   const [cashboxes, setCashboxes] = useState<Row[]>([]);
@@ -861,7 +863,7 @@ export default function PurchaseInv({ onBack, isActive = true }: { onBack: () =>
       {/* نافذة اختيار نموذج الطباعة / المشاركة */}
       <Modal visible={!!tplPicker} transparent animationType="fade" onRequestClose={() => setTplPicker(null)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }, isTabletOrDex && { maxWidth: Math.min(modalMaxWidth, 560), alignSelf: "center" }]}>
             <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 6 }]}>
               {tplPicker?.mode === "share" ? "اختر نموذج الفاتورة (PDF)" : "اختر نموذج الفاتورة للطباعة"}
             </Text>

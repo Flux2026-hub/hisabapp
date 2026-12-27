@@ -3,6 +3,7 @@ import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "../ThemeContext";
+import { useResponsive } from "../useResponsive";
 
 type Props = {
   visible: boolean;
@@ -136,6 +137,7 @@ const OPS = ["+", "-", "×", "÷"];
 
 export default function CalculatorModal({ visible, onClose }: Props) {
   const { colors } = useTheme();
+  const { isTabletOrDex, isLargeTV } = useResponsive();
   const [expr, setExpr] = useState("");
   const [justEvaluated, setJustEvaluated] = useState(false);
   const [history, setHistory] = useState<CalcHistoryItem[]>([]);
@@ -264,7 +266,7 @@ export default function CalculatorModal({ visible, onClose }: Props) {
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable style={styles.overlayTouch} onPress={onClose} />
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, isTabletOrDex && { maxWidth: isLargeTV ? 440 : 400 }]}>
           {/* رأس الحاسبة */}
           <View style={styles.header}>
             <View style={styles.headerTitleWrap}>
@@ -342,7 +344,7 @@ export default function CalculatorModal({ visible, onClose }: Props) {
                         else if (btn.kind === "eq") handleEquals();
                         else appendValue(btn.label);
                       }}
-                      style={[styles.keyBtn, { backgroundColor: bg }]}
+                      style={[styles.keyBtn, { backgroundColor: bg }, isLargeTV && { height: 58 }]}
                     >
                       <Text style={[styles.keyText, { color: fg }]}>{btn.label}</Text>
                     </Pressable>

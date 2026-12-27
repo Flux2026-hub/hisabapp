@@ -1,155 +1,51 @@
 import { useEffect, useState } from "react";
-import { Image, ImageBackground, StyleSheet, Text, View } from "react-native";
-import { Pressable } from "./components/AutoGradient";
+import {
+  Image,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as LocalAuthentication from "expo-local-authentication";
+import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useResponsive } from "./useResponsive";
 
-const LEGACY_PIN_KEY = "flux_pin";
-const SECURE_PIN_KEY = "flux_pin_hash_v2";
-const SECURE_FAILS_KEY = "flux_pin_fails_v2";
-const SECURE_LOCK_UNTIL_KEY = "flux_pin_lock_until_v2";
+const PIN_KEY = "flux_pin";
 const SESSION_KEY = "flux_session";
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_MS = 30 * 1000;
 
-function sha256Hex(input: string): string {
-  const rotr = (n: number, x: number) => (x >>> n) | (x << (32 - n));
-  const isPrime = (n: number) => {
-    for (let i = 2; i * i <= n; i++) if (n % i === 0) return false;
-    return n > 1;
-  };
-  const h: number[] = [];
-  const k: number[] = [];
-  for (let p = 2; k.length < 64; p++) {
-    if (!isPrime(p)) continue;
-    if (h.length < 8) h.push(((Math.sqrt(p) % 1) * 0x100000000) >>> 0);
-    k.push(((Math.cbrt(p) % 1) * 0x100000000) >>> 0);
-  }
-
-  const bytes: number[] = [];
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    if (code < 0x80) bytes.push(code);
-    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    else bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-  }
-  const bitLen = bytes.length * 8;
-  bytes.push(0x80);
-  while ((bytes.length % 64) !== 56) bytes.push(0);
-  const hiLen = Math.floor(bitLen / 0x100000000);
-  const loLen = bitLen >>> 0;
-  bytes.push(
-    (hiLen >>> 24) & 0xff, (hiLen >>> 16) & 0xff, (hiLen >>> 8) & 0xff, hiLen & 0xff,
-    (loLen >>> 24) & 0xff, (loLen >>> 16) & 0xff, (loLen >>> 8) & 0xff, loLen & 0xff
-  );
-
-  const w = new Array<number>(64);
-  for (let off = 0; off < bytes.length; off += 64) {
-    for (let i = 0; i < 16; i++) {
-      w[i] = ((bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3]) >>> 0;
-    }
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
-    }
-    let [a, b, c, d, e, f, g, hh] = h;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
-      const ch = (e & f) ^ (~e & g);
-      const temp1 = (hh + S1 + ch + k[i] + w[i]) >>> 0;
-      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (S0 + maj) >>> 0;
-      hh = g; g = f; f = e; e = (d + temp1) >>> 0;
-      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-    }
-    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
-    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
-  }
-  return h.map((v) => v.toString(16).padStart(8, "0")).join("");
-}
-
-function createSaltedPinHash(pin: string): string {
-  const salt = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  let digest = sha256Hex(`${salt}:${pin}:flux-pin-v2`);
-  for (let i = 0; i < 64; i++) {
-    digest = sha256Hex(`${digest}:${salt}:${i}`);
-  }
-  return `${salt}:${digest}`;
-}
-
-function verifySaltedPinHash(pin: string, stored: string): boolean {
-  const parts = stored.split(":");
-  if (parts.length !== 2) return false;
-  const [salt, expected] = parts;
-  let digest = sha256Hex(`${salt}:${pin}:flux-pin-v2`);
-  for (let i = 0; i < 64; i++) {
-    digest = sha256Hex(`${digest}:${salt}:${i}`);
-  }
-  let diff = digest.length ^ expected.length;
-  for (let i = 0; i < Math.min(digest.length, expected.length); i++) {
-    diff |= digest.charCodeAt(i) ^ expected.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
-async function secureGet(key: string): Promise<string | null> {
+async function readStoredPin(): Promise<string | null> {
   try {
-    if (await SecureStore.isAvailableAsync()) {
-      return await SecureStore.getItemAsync(key);
-    }
-  } catch {}
-  return await AsyncStorage.getItem(key);
-}
-
-async function secureSet(key: string, value: string): Promise<void> {
-  try {
-    if (await SecureStore.isAvailableAsync()) {
-      await SecureStore.setItemAsync(key, value);
-      return;
-    }
-  } catch {}
-  await AsyncStorage.setItem(key, value);
-}
-
-async function secureDelete(key: string): Promise<void> {
-  try {
-    if (await SecureStore.isAvailableAsync()) {
-      await SecureStore.deleteItemAsync(key);
-      return;
-    }
-  } catch {}
-  await AsyncStorage.removeItem(key);
-}
-
-async function migrateLegacyPinIfNeeded(): Promise<string | null> {
-  const existing = await secureGet(SECURE_PIN_KEY);
-  if (existing) {
-    await AsyncStorage.removeItem(LEGACY_PIN_KEY).catch(() => {});
-    return existing;
+    const securePin = await SecureStore.getItemAsync(PIN_KEY);
+    if (securePin) return securePin;
+  } catch {
+    // Fallback to AsyncStorage if SecureStore is unavailable
   }
-  const legacy = await AsyncStorage.getItem(LEGACY_PIN_KEY);
-  if (legacy) {
-    const hashed = createSaltedPinHash(legacy);
-    await secureSet(SECURE_PIN_KEY, hashed);
-    await AsyncStorage.removeItem(LEGACY_PIN_KEY);
-    return hashed;
+  try {
+    const legacyPin = await AsyncStorage.getItem(PIN_KEY);
+    if (legacyPin) {
+      // Seamless one-time migration from AsyncStorage to SecureStore
+      try {
+        await SecureStore.setItemAsync(PIN_KEY, legacyPin);
+        await AsyncStorage.removeItem(PIN_KEY);
+      } catch {
+        // Keep legacy copy if SecureStore write fails
+      }
+      return legacyPin;
+    }
+  } catch {
+    // Ignore storage read errors
   }
   return null;
 }
 
 export async function hasPin(): Promise<boolean> {
-  const stored = await migrateLegacyPinIfNeeded();
-  return !!stored;
-}
-
-export async function verifyPin(pin: string): Promise<boolean> {
-  const stored = await migrateLegacyPinIfNeeded();
-  if (!stored) return false;
-  return verifySaltedPinHash(pin, stored);
+  const pin = await readStoredPin();
+  return !!pin;
 }
 
 export async function isSessionActive(): Promise<boolean> {
@@ -161,31 +57,29 @@ export async function endSession() {
 }
 
 export async function setNewPin(pin: string) {
-  const hashed = createSaltedPinHash(pin);
-  await secureSet(SECURE_PIN_KEY, hashed);
-  await AsyncStorage.removeItem(LEGACY_PIN_KEY).catch(() => {});
-  await secureDelete(SECURE_FAILS_KEY).catch(() => {});
-  await secureDelete(SECURE_LOCK_UNTIL_KEY).catch(() => {});
+  try {
+    await SecureStore.setItemAsync(PIN_KEY, pin);
+    await AsyncStorage.removeItem(PIN_KEY).catch(() => {});
+  } catch {
+    await AsyncStorage.setItem(PIN_KEY, pin);
+  }
   await AsyncStorage.setItem(SESSION_KEY, "1");
 }
 
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
+  const { isTabletOrDex, isLargeTV, height } = useResponsive();
   const [pin, setPin] = useState("");
   const [setupMode, setSetupMode] = useState(false);
   const [firstPin, setFirstPin] = useState("");
   const [error, setError] = useState("");
   const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [lockUntil, setLockUntil] = useState<number>(0);
-  const [remainingSec, setRemainingSec] = useState<number>(0);
+
+  const isCompactHeight = height < 720;
 
   useEffect(() => {
     (async () => {
       const exists = await hasPin();
       setSetupMode(!exists);
-      const savedLock = Number((await secureGet(SECURE_LOCK_UNTIL_KEY)) || 0);
-      if (savedLock > Date.now()) {
-        setLockUntil(savedLock);
-      }
       try {
         const hasHardware = await LocalAuthentication.hasHardwareAsync();
         const isEnrolled = await LocalAuthentication.isEnrolledAsync();
@@ -197,60 +91,35 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (lockUntil <= Date.now()) {
-      setRemainingSec(0);
-      return;
-    }
-    const tick = () => {
-      const left = Math.ceil((lockUntil - Date.now()) / 1000);
-      if (left <= 0) {
-        setRemainingSec(0);
-        setLockUntil(0);
-        setError("");
-      } else {
-        setRemainingSec(left);
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 500);
-    return () => clearInterval(timer);
-  }, [lockUntil]);
-
-  useEffect(() => {
     if (biometricAvailable && !setupMode) {
-      setTimeout(() => tryBiometric(), 500);
+      const timer = setTimeout(() => tryBiometric(), 450);
+      return () => clearTimeout(timer);
     }
   }, [biometricAvailable, setupMode]);
 
   const tryBiometric = async () => {
     try {
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: "الدخول",
+        promptMessage: "الدخول إلى نظام فلوكس المحاسبي",
         cancelLabel: "إلغاء",
         disableDeviceFallback: true,
       });
-      if (result.success) {
-        await secureDelete(SECURE_FAILS_KEY).catch(() => {});
-        await secureDelete(SECURE_LOCK_UNTIL_KEY).catch(() => {});
-        onUnlock();
-      }
+      if (result.success) onUnlock();
     } catch (e) {
       console.log("biometric failed", e);
     }
   };
 
   const appendDigit = (d: string) => {
-    if (remainingSec > 0) return;
     if (pin.length >= 4) return;
     const next = pin + d;
     setPin(next);
     setError("");
-    if (next.length === 4) setTimeout(() => handleComplete(next), 200);
+    if (next.length === 4) setTimeout(() => handleComplete(next), 180);
   };
 
   const removeDigit = () => {
-    if (remainingSec > 0) return;
-    setPin(pin.slice(0, -1));
+    setPin((prev) => prev.slice(0, -1));
     setError("");
   };
 
@@ -265,32 +134,25 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         setSetupMode(false);
         onUnlock();
       } else {
-        setError("الرمزان غير متطابقين");
+        setError("الرمزان غير متطابقين، حاول مرة أخرى");
         setPin("");
         setFirstPin("");
       }
     } else {
-      const ok = await verifyPin(entered);
-      if (ok) {
-        await secureDelete(SECURE_FAILS_KEY).catch(() => {});
-        await secureDelete(SECURE_LOCK_UNTIL_KEY).catch(() => {});
-        onUnlock();
-      } else {
-        const fails = Number((await secureGet(SECURE_FAILS_KEY)) || 0) + 1;
-        if (fails >= MAX_FAILED_ATTEMPTS) {
-          const until = Date.now() + LOCKOUT_MS;
-          await secureSet(SECURE_FAILS_KEY, "0");
-          await secureSet(SECURE_LOCK_UNTIL_KEY, String(until));
-          setLockUntil(until);
-          setError("محاولات خاطئة متكررة — انتظر 30 ثانية");
-        } else {
-          await secureSet(SECURE_FAILS_KEY, String(fails));
-          setError(`رمز خاطئ (${MAX_FAILED_ATTEMPTS - fails} محاولات متبقية)`);
-        }
+      const saved = await readStoredPin();
+      if (saved === entered) onUnlock();
+      else {
+        setError("رمز الدخول غير صحيح");
         setPin("");
       }
     }
   };
+
+  const promptTitle = setupMode
+    ? firstPin
+      ? "أعد إدخال رمز الدخول للتأكيد"
+      : "أنشئ رمز دخول جديد (4 أرقام)"
+    : "أدخل رمز الدخول";
 
   const digits: Array<Array<string>> = [
     ["1", "2", "3"],
@@ -299,178 +161,290 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const statusText = setupMode
-    ? firstPin
-      ? "أعد إدخال الرمز للتأكيد"
-      : "أنشئ رمز قفل جديد (4 أرقام)"
-    : remainingSec > 0
-      ? `تم القفل مؤقتاً — انتظر ${remainingSec} ثانية`
-      : "";
+  const heroHeight = isLargeTV ? 270 : isTabletOrDex ? 245 : isCompactHeight ? 185 : 230;
+  const keypadMaxWidth = isLargeTV ? 380 : isTabletOrDex ? 350 : 310;
+  const keyHeight = isLargeTV ? 58 : isCompactHeight ? 48 : 54;
 
   return (
-    <ImageBackground
-      source={require("../../assets/images/lock-bg.jpg")}
+    <LinearGradient
+      colors={["#031A46", "#0A2A66", "#08245A", "#04153B"]}
+      locations={[0, 0.36, 0.68, 1]}
+      start={{ x: 0.5, y: 0 }}
+      end={{ x: 0.5, y: 1 }}
       style={styles.root}
-      imageStyle={{ opacity: 0.75 }}
     >
-      <View style={styles.productWrap}>
-        <Image
-          source={require("../../assets/images/flux-product.png")}
-          style={styles.productImage}
-          resizeMode="contain"
-        />
-      </View>
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            isCompactHeight && { paddingVertical: 14 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* العنوان العلوي */}
+          <Text
+            style={[
+              styles.subtitle,
+              isLargeTV && { fontSize: 23 },
+              isCompactHeight && { fontSize: 18, marginBottom: 4 },
+            ]}
+          >
+            نظام فلوكس المحاسبي
+          </Text>
 
-      {statusText ? <Text style={styles.statusText}>{statusText}</Text> : null}
+          {/* صورة العبوة الأحدث مع الهالة المضيئة */}
+          <View style={[styles.heroWrap, { height: heroHeight }]}>
+            <Image
+              source={require("../../assets/images/flux-product.png")}
+              style={styles.productImage}
+              resizeMode="contain"
+            />
+          </View>
 
-      <View style={styles.dotsRow}>
-        {[0, 1, 2, 3].map((i) => (
-          <View
-            key={i}
-            style={[styles.dot, i < pin.length ? styles.dotFilled : styles.dotEmpty]}
-          />
-        ))}
-      </View>
+          {/* عنوان إدخال الرمز */}
+          <Text
+            style={[
+              styles.promptTitle,
+              isLargeTV && { fontSize: 25 },
+              isCompactHeight && { fontSize: 19 },
+            ]}
+          >
+            {promptTitle}
+          </Text>
 
-      <View style={styles.errorWrap}>
-        {error ? (
-          <Text style={styles.errorText}>{error}</Text>
-        ) : (
-          <View style={{ height: 20 }} />
-        )}
-      </View>
-
-      <View style={styles.pad}>
-        {digits.map((row, ri) => (
-          <View key={ri} style={styles.padRow}>
-            {row.map((d, di) => {
-              if (d === "BIO") {
-                return biometricAvailable && !setupMode ? (
-                  <Pressable
-                    android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-                    key={di}
-                    style={({ pressed }) => [styles.padBtn, pressed && styles.padBtnPressed]}
-                    onPress={tryBiometric}
-                  >
-                    <MaterialCommunityIcons name="fingerprint" size={30} color="#2563EB" />
-                  </Pressable>
-                ) : (
-                  <View key={di} style={styles.padBtn} />
-                );
-              }
-              if (d === "DEL") {
-                return (
-                  <Pressable
-                    android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-                    key={di}
-                    style={({ pressed }) => [styles.padBtn, pressed && styles.padBtnPressed, remainingSec > 0 && { opacity: 0.4 }]}
-                    onPress={removeDigit}
-                    disabled={remainingSec > 0}
-                  >
-                    <MaterialCommunityIcons name="backspace-outline" size={28} color="#0B2545" />
-                  </Pressable>
-                );
-              }
+          {/* مؤشرات الرمز السري */}
+          <View style={styles.dotsRow}>
+            {[0, 1, 2, 3].map((i) => {
+              const filled = i < pin.length;
               return (
-                <Pressable
-                  android_ripple={{ color: "rgba(0,0,0,0.1)" }}
-                  key={di}
-                  style={({ pressed }) => [styles.padBtn, pressed && styles.padBtnPressed, remainingSec > 0 && { opacity: 0.4 }]}
-                  onPress={() => appendDigit(d)}
-                  disabled={remainingSec > 0}
-                >
-                  <Text style={styles.padBtnText}>{d}</Text>
-                </Pressable>
+                <View
+                  key={i}
+                  style={[
+                    styles.dot,
+                    filled ? styles.dotFilled : styles.dotEmpty,
+                  ]}
+                />
               );
             })}
           </View>
-        ))}
-      </View>
-    </ImageBackground>
+
+          {/* رسالة الخطأ */}
+          <View style={styles.errorWrap}>
+            {error ? (
+              <Text style={styles.errorText}>{error}</Text>
+            ) : (
+              <View style={{ height: 18 }} />
+            )}
+          </View>
+
+          {/* لوحة الأرقام الزجاجية الداكنة */}
+          <View style={[styles.keypadCard, { maxWidth: keypadMaxWidth }]}>
+            {digits.map((row, ri) => (
+              <View
+                key={ri}
+                style={[
+                  styles.padRow,
+                  ri === digits.length - 1 && { marginBottom: 0 },
+                ]}
+              >
+                {row.map((d, di) => {
+                  if (d === "BIO") {
+                    return biometricAvailable && !setupMode ? (
+                      <Pressable
+                        key={di}
+                        accessibilityLabel="الدخول بالبصمة"
+                        android_ripple={{ color: "rgba(242, 92, 5, 0.25)", borderless: false }}
+                        style={({ pressed }) => [
+                          styles.iconOnlyBtn,
+                          { height: keyHeight },
+                          pressed && styles.padBtnPressed,
+                        ]}
+                        onPress={tryBiometric}
+                      >
+                        <MaterialCommunityIcons
+                          name="fingerprint"
+                          size={isLargeTV ? 38 : 34}
+                          color="#F25C05"
+                        />
+                      </Pressable>
+                    ) : (
+                      <View key={di} style={[styles.iconOnlyBtn, { height: keyHeight }]} />
+                    );
+                  }
+
+                  if (d === "DEL") {
+                    return (
+                      <Pressable
+                        key={di}
+                        accessibilityLabel="مسح رقم"
+                        android_ripple={{ color: "rgba(255, 255, 255, 0.16)", borderless: false }}
+                        style={({ pressed }) => [
+                          styles.iconOnlyBtn,
+                          { height: keyHeight },
+                          pressed && styles.padBtnPressed,
+                        ]}
+                        onPress={removeDigit}
+                      >
+                        <MaterialCommunityIcons
+                          name="backspace-outline"
+                          size={isLargeTV ? 32 : 28}
+                          color="#FFFFFF"
+                        />
+                      </Pressable>
+                    );
+                  }
+
+                  return (
+                    <Pressable
+                      key={di}
+                      android_ripple={{ color: "rgba(255, 255, 255, 0.18)", borderless: false }}
+                      style={({ pressed }) => [
+                        styles.padBtn,
+                        { height: keyHeight },
+                        pressed && styles.padBtnPressed,
+                      ]}
+                      onPress={() => appendDigit(d)}
+                    >
+                      <Text
+                        style={[
+                          styles.padBtnText,
+                          isLargeTV && { fontSize: 27 },
+                        ]}
+                      >
+                        {d}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#F0F9FF",
+  },
+  safeArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
   },
-  productWrap: { alignItems: "center", marginTop: 60, marginBottom: 20 },
-  productImage: { width: 180, height: 180 },
-  statusText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0B2545",
-    marginBottom: 14,
+  subtitle: {
+    color: "#E2EEFF",
+    fontSize: 20,
+    fontFamily: "Cairo",
+    fontWeight: "600",
     textAlign: "center",
+    marginBottom: 6,
+    letterSpacing: 0.3,
+  },
+  heroWrap: {
+    width: "100%",
+    maxWidth: 360,
+    alignItems: "center",
+    justifyContent: "center",
+    marginVertical: 4,
+  },
+  productImage: {
+    width: "100%",
+    height: "100%",
+  },
+  promptTitle: {
+    color: "#FFFFFF",
+    fontSize: 22,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+    textAlign: "center",
+    marginTop: 6,
+    marginBottom: 14,
   },
   dotsRow: {
     flexDirection: "row",
     justifyContent: "center",
-    gap: 20,
-    marginBottom: 20,
+    alignItems: "center",
+    gap: 16,
+    marginBottom: 10,
   },
   dot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2.5,
+    width: 17,
+    height: 17,
+    borderRadius: 9,
+    borderWidth: 1.8,
   },
   dotFilled: {
-    backgroundColor: "#2563EB",
-    borderColor: "#2563EB",
+    backgroundColor: "#F25C05",
+    borderColor: "#FF8A3D",
   },
   dotEmpty: {
-    backgroundColor: "transparent",
-    borderColor: "#93C5FD",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: "rgba(255, 255, 255, 0.65)",
   },
   errorWrap: {
-    height: 22,
-    marginBottom: 20,
+    minHeight: 20,
+    marginBottom: 14,
     justifyContent: "center",
     alignItems: "center",
   },
   errorText: {
-    color: "#DC2626",
+    color: "#FCA5A5",
     fontSize: 13,
+    fontFamily: "Cairo-Bold",
     fontWeight: "700",
     textAlign: "center",
   },
-  pad: {
+  keypadCard: {
     width: "100%",
-    maxWidth: 300,
+    backgroundColor: "rgba(28, 56, 108, 0.56)",
+    borderRadius: 22,
+    borderWidth: 1.2,
+    borderColor: "rgba(147, 197, 253, 0.42)",
+    paddingVertical: 16,
+    paddingHorizontal: 16,
   },
   padRow: {
     flexDirection: "row",
+    direction: "ltr",
     justifyContent: "space-between",
+    gap: 12,
     marginBottom: 12,
   },
   padBtn: {
-    width: "26%",
-    aspectRatio: 1.15,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
+    flex: 1,
+    backgroundColor: "rgba(96, 125, 172, 0.44)",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "rgba(191, 219, 254, 0.34)",
     justifyContent: "center",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    overflow: "hidden",
+  },
+  iconOnlyBtn: {
+    flex: 1,
+    borderRadius: 15,
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
   },
   padBtnPressed: {
-    backgroundColor: "#F8FAFC",
-    transform: [{ scale: 0.95 }],
+    backgroundColor: "rgba(242, 92, 5, 0.28)",
+    borderColor: "rgba(242, 92, 5, 0.75)",
+    transform: [{ scale: 0.96 }],
   },
   padBtnText: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: "700",
-    color: "#0B2545",
-    fontFamily: "CodecBold",
+    color: "#FFFFFF",
+    fontFamily: "Cairo-Bold",
   },
 });
