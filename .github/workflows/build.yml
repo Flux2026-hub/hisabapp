@@ -1,7 +1,7 @@
-name: Build Android APK
+name: Build Android APK (Fast)
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/accounting-audit-phase1 ]
   workflow_dispatch:
 
 jobs:
