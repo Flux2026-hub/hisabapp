@@ -21,7 +21,12 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from "expo-audio";
-import { LinearGradient } from "expo-linear-gradient";
+import {
+  useFonts,
+  Cairo_400Regular,
+  Cairo_600SemiBold,
+  Cairo_700Bold,
+} from "@expo-google-fonts/cairo";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useResponsive } from "./useResponsive";
 import {
@@ -32,6 +37,7 @@ import {
 
 const PIN_KEY = "flux_pin";
 const SESSION_KEY = "flux_session";
+const BUTTON_GREY = "#DDE0E7";
 
 async function readStoredPin(): Promise<string | null> {
   try {
@@ -94,6 +100,16 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const { isTabletOrDex, isLargeTV, height } = useResponsive();
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
+  const [cairoLoaded] = useFonts({
+    Cairo: Cairo_400Regular,
+    "Cairo-SemiBold": Cairo_600SemiBold,
+    "Cairo-Bold": Cairo_700Bold,
+  });
+
+  const fontRegular = cairoLoaded ? "Cairo" : undefined;
+  const fontSemiBold = cairoLoaded ? "Cairo-SemiBold" : undefined;
+  const fontBold = cairoLoaded ? "Cairo-Bold" : undefined;
+
   const [pin, setPin] = useState("");
   const [setupMode, setSetupMode] = useState(false);
   const [firstPin, setFirstPin] = useState("");
@@ -111,7 +127,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isRecordingRef = useRef(false);
 
-  const isCompactHeight = height < 720;
+  const isCompactHeight = height < 740;
 
   const stopVoiceTimer = () => {
     if (voiceTimerRef.current) {
@@ -304,37 +320,32 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const logoHeight = isLargeTV ? 235 : isTabletOrDex ? 205 : isCompactHeight ? 150 : 190;
+  const logoHeight = isLargeTV ? 210 : isTabletOrDex ? 175 : isCompactHeight ? 132 : 162;
   const contentMaxWidth = isLargeTV ? 480 : isTabletOrDex ? 440 : 420;
-  const keyHeight = isLargeTV ? 62 : isCompactHeight ? 50 : 56;
+  const keyHeight = isLargeTV ? 60 : isCompactHeight ? 48 : 53;
 
   return (
-    <LinearGradient
-      colors={["#95CCEB", "#AAD7EF", "#9CCFEE"]}
-      locations={[0, 0.52, 1]}
-      start={{ x: 0.5, y: 0 }}
-      end={{ x: 0.5, y: 1 }}
-      style={styles.root}
-    >
-      <StatusBar barStyle="dark-content" backgroundColor="#95CCEB" />
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" backgroundColor={BUTTON_GREY} />
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          {/* القسم العلوي السماوي المضيء: العنوان + الشريط المزدوج + الشعار الرسمي */}
+          {/* القسم العلوي الرمادي (نفس لون الأزرار #DDE0E7): العنوان + الشريط المزدوج + الشعار الشفاف */}
           <View
             style={[
               styles.topStage,
-              isCompactHeight && { paddingTop: 12, paddingBottom: 4 },
+              isCompactHeight && { paddingTop: 14, paddingBottom: 8 },
             ]}
           >
             <Text
               style={[
                 styles.title,
+                { fontFamily: fontBold },
                 isLargeTV && { fontSize: 23 },
-                isCompactHeight && { fontSize: 17 },
+                isCompactHeight && { fontSize: 18 },
               ]}
             >
               نظام فلوكس المحاسبي
@@ -346,7 +357,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
               <View style={styles.accentOrange} />
             </View>
 
-            {/* الشعار الرسمي flux فلوكس مع الانعكاس الناعم */}
+            {/* الشعار الرسمي flux فلوكس بخلفية شفافة نقية */}
             <View style={[styles.logoWrap, { height: logoHeight }]}>
               <Image
                 source={require("../../assets/images/flux-lock-logo.png")}
@@ -356,16 +367,20 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
             </View>
           </View>
 
-          {/* القسم السفلي الأبيض المنحني: النقاط + لوحة الأرقام الواسعة + شريط الأمر الصوتي السريع */}
+          {/* القسم السفلي الأبيض المنحني: النقاط + لوحة الأرقام بدون ستروك أبيض + شريط الأمر الصوتي */}
           <View
             style={[
               styles.bottomSheet,
               isTabletOrDex && styles.bottomSheetWide,
-              isCompactHeight && { paddingTop: 18, paddingBottom: 16 },
+              isCompactHeight && { paddingTop: 16, paddingBottom: 16 },
             ]}
           >
             <View style={[styles.sheetInner, { maxWidth: contentMaxWidth }]}>
-              {!!setupHint && <Text style={styles.setupHint}>{setupHint}</Text>}
+              {!!setupHint && (
+                <Text style={[styles.setupHint, { fontFamily: fontBold }]}>
+                  {setupHint}
+                </Text>
+              )}
 
               {/* النقاط الأربع فوق لوحة الأرقام مباشرةً */}
               <View style={styles.dotsRow}>
@@ -384,12 +399,14 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
               </View>
 
               {!!error ? (
-                <Text style={styles.errorText}>{error}</Text>
+                <Text style={[styles.errorText, { fontFamily: fontBold }]}>
+                  {error}
+                </Text>
               ) : (
-                <View style={{ height: isCompactHeight ? 10 : 16 }} />
+                <View style={{ height: isCompactHeight ? 10 : 14 }} />
               )}
 
-              {/* لوحة الأرقام البلاتينية الواسعة */}
+              {/* لوحة الأرقام الرمادية الواسعة بدون إطار أبيض */}
               <View style={styles.keypadWrap}>
                 {digits.map((row, ri) => (
                   <View
@@ -417,7 +434,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                           >
                             <MaterialCommunityIcons
                               name="fingerprint"
-                              size={isLargeTV ? 36 : 32}
+                              size={isLargeTV ? 35 : 30}
                               color="#0A2A66"
                             />
                           </Pressable>
@@ -446,7 +463,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                           >
                             <MaterialCommunityIcons
                               name="backspace-outline"
-                              size={isLargeTV ? 30 : 26}
+                              size={isLargeTV ? 29 : 25}
                               color="#0A2A66"
                             />
                           </Pressable>
@@ -469,7 +486,8 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                           <Text
                             style={[
                               styles.padBtnText,
-                              isLargeTV && { fontSize: 28 },
+                              { fontFamily: fontBold },
+                              isLargeTV && { fontSize: 27 },
                             ]}
                           >
                             {d}
@@ -481,7 +499,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                 ))}
               </View>
 
-              {/* شريط الأمر الصوتي السريع (كبسولة بلاتينية مع زر مايك برتقالي وموجات صوتية) */}
+              {/* شريط الأمر الصوتي السريع بدون ستروك أبيض وبخط كايرو */}
               {!setupMode && (
                 <View style={styles.voiceWrap}>
                   {isRecordingVoice ? (
@@ -499,7 +517,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
 
                       <View style={styles.voiceRecInfo}>
                         <View style={styles.recDot} />
-                        <Text style={styles.voiceRecText}>
+                        <Text style={[styles.voiceRecText, { fontFamily: fontBold }]}>
                           جارٍ التسجيل... {fmtTimer(voiceElapsed)}
                         </Text>
                       </View>
@@ -513,7 +531,9 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                         ]}
                       >
                         <MaterialCommunityIcons name="check" size={17} color="#FFFFFF" />
-                        <Text style={styles.voiceSaveText}>حفظ الأمر</Text>
+                        <Text style={[styles.voiceSaveText, { fontFamily: fontBold }]}>
+                          حفظ الأمر
+                        </Text>
                       </Pressable>
                     </View>
                   ) : (
@@ -528,13 +548,31 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                         isSavingVoice && { opacity: 0.65 },
                       ]}
                     >
-                      {/* زر المايك البرتقالي المتوهج على اليمين */}
-                      <View style={styles.voiceMicCircle}>
-                        <MaterialCommunityIcons
-                          name="microphone"
-                          size={22}
-                          color="#FFFFFF"
-                        />
+                      {/* عدّاد الأوامر المحفوظة على اليسار */}
+                      {savedVoiceCount > 0 ? (
+                        <View style={styles.voiceBadge}>
+                          <Text style={[styles.voiceBadgeText, { fontFamily: fontBold }]}>
+                            {savedVoiceCount > 9 ? "9+" : savedVoiceCount}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.voiceBadgeSpacer} />
+                      )}
+
+                      {/* النصوص في المنتصف بخط كايرو */}
+                      <View style={styles.voiceTextCol}>
+                        <Text
+                          style={[styles.voiceBtnTitle, { fontFamily: fontBold }]}
+                          numberOfLines={1}
+                        >
+                          {isSavingVoice ? "جارٍ الحفظ..." : "أمر صوتي سريع"}
+                        </Text>
+                        <Text
+                          style={[styles.voiceBtnSub, { fontFamily: fontRegular }]}
+                          numberOfLines={1}
+                        >
+                          تسجيل فوري أوفلاين
+                        </Text>
                       </View>
 
                       {/* موجات صوتية أنيقة */}
@@ -547,32 +585,22 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                         ))}
                       </View>
 
-                      {/* النصوص في المنتصف */}
-                      <View style={styles.voiceTextCol}>
-                        <Text style={styles.voiceBtnTitle} numberOfLines={1}>
-                          {isSavingVoice ? "جارٍ الحفظ..." : "أمر صوتي سريع"}
-                        </Text>
-                        <Text style={styles.voiceBtnSub} numberOfLines={1}>
-                          تسجيل فوري أوفلاين
-                        </Text>
+                      {/* زر المايك البرتقالي المتوهج على اليمين */}
+                      <View style={styles.voiceMicCircle}>
+                        <MaterialCommunityIcons
+                          name="microphone"
+                          size={21}
+                          color="#FFFFFF"
+                        />
                       </View>
-
-                      {/* عدّاد الأوامر المحفوظة على اليسار */}
-                      {savedVoiceCount > 0 ? (
-                        <View style={styles.voiceBadge}>
-                          <Text style={styles.voiceBadgeText}>
-                            {savedVoiceCount > 9 ? "9+" : savedVoiceCount}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.voiceBadgeSpacer} />
-                      )}
                     </Pressable>
                   )}
 
                   {!!voiceNotice && (
                     <View style={styles.voiceNoticeBox}>
-                      <Text style={styles.voiceNoticeText}>{voiceNotice}</Text>
+                      <Text style={[styles.voiceNoticeText, { fontFamily: fontSemiBold }]}>
+                        {voiceNotice}
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -581,19 +609,19 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
           </View>
         </ScrollView>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 }
 
 const KEY_SHADOW = Platform.select({
   ios: {
     shadowColor: "#0A2A66",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
   },
   android: {
-    elevation: 3,
+    elevation: 2,
   },
   default: {},
 });
@@ -601,12 +629,12 @@ const KEY_SHADOW = Platform.select({
 const DOCK_SHADOW = Platform.select({
   ios: {
     shadowColor: "#0A2A66",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.09,
+    shadowRadius: 6,
   },
   android: {
-    elevation: 4,
+    elevation: 2,
   },
   default: {},
 });
@@ -614,6 +642,7 @@ const DOCK_SHADOW = Platform.select({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: BUTTON_GREY,
   },
   safeArea: {
     flex: 1,
@@ -626,25 +655,24 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingTop: Platform.OS === "android" ? 26 : 16,
-    paddingBottom: 6,
+    paddingTop: Platform.OS === "android" ? 22 : 14,
+    paddingBottom: 12,
     paddingHorizontal: 18,
   },
   title: {
     color: "#0A2A66",
-    fontSize: 19,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontSize: 20,
     textAlign: "center",
     letterSpacing: 0.2,
   },
   accentBarRow: {
     flexDirection: "row",
+    direction: "ltr",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
-    marginTop: 7,
-    marginBottom: 8,
+    marginTop: 6,
+    marginBottom: 12,
   },
   accentBlue: {
     width: 44,
@@ -659,8 +687,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#F25C05",
   },
   logoWrap: {
-    width: "92%",
-    maxWidth: 340,
+    width: "84%",
+    maxWidth: 310,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -673,15 +701,15 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7F6FB",
     borderTopLeftRadius: 34,
     borderTopRightRadius: 34,
-    paddingTop: 22,
-    paddingBottom: 24,
-    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 20,
+    paddingHorizontal: 18,
     alignItems: "center",
     shadowColor: "#0A2A66",
     shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.07,
     shadowRadius: 12,
-    elevation: 10,
+    elevation: 8,
   },
   bottomSheetWide: {
     maxWidth: 540,
@@ -696,21 +724,20 @@ const styles = StyleSheet.create({
   setupHint: {
     color: "#0A2A66",
     fontSize: 14,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
     textAlign: "center",
-    marginBottom: 10,
+    marginBottom: 8,
   },
   dotsRow: {
     flexDirection: "row",
+    direction: "ltr",
     justifyContent: "center",
     alignItems: "center",
     gap: 16,
     paddingVertical: 2,
   },
   dot: {
-    width: 16,
-    height: 16,
+    width: 15,
+    height: 15,
     borderRadius: 8,
     borderWidth: 1.6,
   },
@@ -725,11 +752,9 @@ const styles = StyleSheet.create({
   errorText: {
     color: "#D91E2A",
     fontSize: 12.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
     textAlign: "center",
-    marginTop: 8,
-    marginBottom: 8,
+    marginTop: 6,
+    marginBottom: 6,
   },
   keypadWrap: {
     width: "100%",
@@ -738,15 +763,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     direction: "ltr",
     justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 12,
+    gap: 11,
+    marginBottom: 11,
   },
   padBtn: {
     flex: 1,
-    backgroundColor: "#DDE0E7",
+    backgroundColor: BUTTON_GREY,
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#FFFFFF",
+    borderWidth: 0,
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
@@ -756,49 +780,46 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   padBtnPressed: {
-    backgroundColor: "#CFD5E2",
-    borderColor: "#F25C05",
+    backgroundColor: "#CDD2DF",
     transform: [{ scale: 0.965 }],
   },
   padBtnText: {
-    fontSize: 24,
-    fontWeight: "700",
+    fontSize: 23,
     color: "#0A2A66",
-    fontFamily: "Cairo-Bold",
   },
   voiceWrap: {
     width: "100%",
-    marginTop: 18,
+    marginTop: 14,
   },
   voiceDock: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
+    direction: "ltr",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#DDE0E7",
+    backgroundColor: BUTTON_GREY,
     borderRadius: 999,
-    borderWidth: 1.2,
-    borderColor: "#FFFFFF",
-    paddingVertical: 9,
-    paddingHorizontal: 12,
+    borderWidth: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
     overflow: "hidden",
     ...DOCK_SHADOW,
   },
   voiceDockPressed: {
-    backgroundColor: "#D2D7E3",
+    backgroundColor: "#CDD2DF",
     transform: [{ scale: 0.985 }],
   },
   voiceMicCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "#F25C05",
     justifyContent: "center",
     alignItems: "center",
     shadowColor: "#F25C05",
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.42,
-    shadowRadius: 7,
-    elevation: 5,
+    shadowOpacity: 0.38,
+    shadowRadius: 6,
+    elevation: 4,
   },
   waveWrap: {
     flexDirection: "row",
@@ -818,17 +839,14 @@ const styles = StyleSheet.create({
   voiceBtnTitle: {
     color: "#0A2A66",
     fontSize: 14,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
     textAlign: "right",
+    lineHeight: 20,
   },
   voiceBtnSub: {
     color: "#475569",
-    fontSize: 11,
-    fontFamily: "Tajawal",
-    fontWeight: "500",
+    fontSize: 11.5,
     textAlign: "right",
-    marginTop: 1,
+    lineHeight: 17,
   },
   voiceBadge: {
     minWidth: 26,
@@ -843,22 +861,22 @@ const styles = StyleSheet.create({
   voiceBadgeText: {
     color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: "800",
   },
   voiceBadgeSpacer: {
     width: 10,
   },
   voiceRecordingBar: {
-    flexDirection: "row-reverse",
+    flexDirection: "row",
+    direction: "ltr",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
     backgroundColor: "#FEF2F2",
     borderRadius: 999,
-    borderWidth: 1.4,
+    borderWidth: 1,
     borderColor: "#FCA5A5",
-    paddingVertical: 9,
-    paddingHorizontal: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
     ...DOCK_SHADOW,
   },
   voiceRecInfo: {
@@ -876,9 +894,7 @@ const styles = StyleSheet.create({
   },
   voiceRecText: {
     color: "#991B1B",
-    fontSize: 13.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontSize: 13,
   },
   voiceSaveBtn: {
     flexDirection: "row-reverse",
@@ -892,8 +908,6 @@ const styles = StyleSheet.create({
   voiceSaveText: {
     color: "#FFFFFF",
     fontSize: 12.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
   },
   voiceCancelBtn: {
     width: 36,
@@ -904,19 +918,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   voiceNoticeBox: {
-    marginTop: 10,
+    marginTop: 8,
     backgroundColor: "#ECFDF5",
     borderWidth: 1,
     borderColor: "#86EFAC",
     borderRadius: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
     paddingHorizontal: 12,
   },
   voiceNoticeText: {
     color: "#065F46",
     fontSize: 12,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
     textAlign: "center",
   },
 });
