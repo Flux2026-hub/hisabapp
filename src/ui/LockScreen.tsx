@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
+  I18nManager,
   Image,
   Platform,
   Pressable,
@@ -22,6 +23,13 @@ import {
   useAudioRecorder,
 } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
+import {
+  useFonts,
+  Cairo_400Regular,
+  Cairo_600SemiBold,
+  Cairo_700Bold,
+  Cairo_800ExtraBold,
+} from "@expo-google-fonts/cairo";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useResponsive } from "./useResponsive";
 import {
@@ -89,8 +97,18 @@ const fmtTimer = (sec: number) =>
   `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 
 const WAVE_BARS = [8, 16, 11, 22, 14, 24, 12, 17, 9];
+const IS_RTL = I18nManager.isRTL;
+const ROW_RTL: "row" | "row-reverse" = IS_RTL ? "row" : "row-reverse";
+const ALIGN_RIGHT: "flex-start" | "flex-end" = IS_RTL ? "flex-start" : "flex-end";
+const TEXT_RIGHT: "left" | "right" = IS_RTL ? "left" : "right";
 
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
+  useFonts({
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
+    Cairo_800ExtraBold,
+  });
   const { isTabletOrDex, isLargeTV, height } = useResponsive();
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -304,26 +322,26 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const logoHeight = isLargeTV ? 225 : isTabletOrDex ? 195 : isCompactHeight ? 142 : 182;
+  const logoHeight = isLargeTV ? 200 : isTabletOrDex ? 175 : isCompactHeight ? 132 : 168;
   const contentMaxWidth = isLargeTV ? 480 : isTabletOrDex ? 440 : 420;
   const keyHeight = isLargeTV ? 62 : isCompactHeight ? 50 : 56;
 
   return (
     <LinearGradient
-      colors={["#95CCEB", "#AAD7EF", "#9CCFEE"]}
-      locations={[0, 0.52, 1]}
+      colors={["#E3E8EF", "#F3F6FA", "#E4E9F0"]}
+      locations={[0, 0.48, 1]}
       start={{ x: 0.5, y: 0 }}
       end={{ x: 0.5, y: 1 }}
       style={styles.root}
     >
-      <StatusBar barStyle="dark-content" backgroundColor="#95CCEB" />
+      <StatusBar barStyle="dark-content" backgroundColor="#E3E8EF" />
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          {/* القسم العلوي السماوي المضيء: الشعار الرسمي في الأعلى وأسفله العنوان والشريط المزدوج */}
+          {/* القسم العلوي الرمادي الفضي الناعم: الشعار الرسمي الشفاف في الأعلى وأسفله العنوان والشريط المزدوج */}
           <View
             style={[
               styles.topStage,
@@ -589,12 +607,13 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
 const KEY_SHADOW = Platform.select({
   ios: {
     shadowColor: "#0A2A66",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
   },
   android: {
-    elevation: 3,
+    elevation: 2,
+    shadowColor: "rgba(10, 42, 102, 0.35)",
   },
   default: {},
 });
@@ -602,12 +621,13 @@ const KEY_SHADOW = Platform.select({
 const DOCK_SHADOW = Platform.select({
   ios: {
     shadowColor: "#0A2A66",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.09,
     shadowRadius: 8,
   },
   android: {
-    elevation: 4,
+    elevation: 3,
+    shadowColor: "rgba(10, 42, 102, 0.35)",
   },
   default: {},
 });
@@ -633,12 +653,11 @@ const styles = StyleSheet.create({
   },
   title: {
     color: "#0A2A66",
-    fontSize: 19,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontSize: 20,
+    fontFamily: "Cairo_700Bold",
     textAlign: "center",
     letterSpacing: 0.2,
-    marginTop: 4,
+    marginTop: 10,
   },
   accentBarRow: {
     flexDirection: "row",
@@ -661,8 +680,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#F25C05",
   },
   logoWrap: {
-    width: "92%",
-    maxWidth: 340,
+    width: "88%",
+    maxWidth: 320,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -672,7 +691,7 @@ const styles = StyleSheet.create({
   },
   bottomSheet: {
     width: "100%",
-    backgroundColor: "#F7F6FB",
+    backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 34,
     borderTopRightRadius: 34,
     paddingTop: 22,
@@ -698,8 +717,7 @@ const styles = StyleSheet.create({
   setupHint: {
     color: "#0A2A66",
     fontSize: 14,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontFamily: "Cairo_700Bold",
     textAlign: "center",
     marginBottom: 10,
   },
@@ -721,14 +739,13 @@ const styles = StyleSheet.create({
     borderColor: "#F25C05",
   },
   dotEmpty: {
-    backgroundColor: "#F7F6FB",
+    backgroundColor: "#FFFFFF",
     borderColor: "#7C8AA5",
   },
   errorText: {
     color: "#D91E2A",
     fontSize: 12.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontFamily: "Cairo_700Bold",
     textAlign: "center",
     marginTop: 8,
     marginBottom: 8,
@@ -745,48 +762,40 @@ const styles = StyleSheet.create({
   },
   padBtn: {
     flex: 1,
-    backgroundColor: "#DDE0E7",
+    backgroundColor: "#E5E8EE",
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#FFFFFF",
     justifyContent: "center",
     alignItems: "center",
-    overflow: "hidden",
     ...KEY_SHADOW,
   },
   padBtnPlaceholder: {
     flex: 1,
   },
   padBtnPressed: {
-    backgroundColor: "#CFD5E2",
-    borderColor: "#F25C05",
-    transform: [{ scale: 0.965 }],
+    backgroundColor: "#D5DBE6",
+    transform: [{ scale: 0.97 }],
   },
   padBtnText: {
     fontSize: 24,
-    fontWeight: "700",
     color: "#0A2A66",
-    fontFamily: "Cairo-Bold",
+    fontFamily: "Cairo_800ExtraBold",
   },
   voiceWrap: {
     width: "100%",
     marginTop: 18,
   },
   voiceDock: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#DDE0E7",
+    backgroundColor: "#E5E8EE",
     borderRadius: 999,
-    borderWidth: 1.2,
-    borderColor: "#FFFFFF",
     paddingVertical: 9,
     paddingHorizontal: 12,
-    overflow: "hidden",
     ...DOCK_SHADOW,
   },
   voiceDockPressed: {
-    backgroundColor: "#D2D7E3",
+    backgroundColor: "#D5DBE6",
     transform: [{ scale: 0.985 }],
   },
   voiceMicCircle: {
@@ -815,21 +824,19 @@ const styles = StyleSheet.create({
   },
   voiceTextCol: {
     flex: 1,
-    alignItems: "flex-end",
+    alignItems: ALIGN_RIGHT,
   },
   voiceBtnTitle: {
     color: "#0A2A66",
     fontSize: 14,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
-    textAlign: "right",
+    fontFamily: "Cairo_700Bold",
+    textAlign: TEXT_RIGHT,
   },
   voiceBtnSub: {
     color: "#475569",
     fontSize: 11,
-    fontFamily: "Tajawal",
-    fontWeight: "500",
-    textAlign: "right",
+    fontFamily: "Cairo_400Regular",
+    textAlign: TEXT_RIGHT,
     marginTop: 1,
   },
   voiceBadge: {
@@ -845,13 +852,13 @@ const styles = StyleSheet.create({
   voiceBadgeText: {
     color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: "800",
+    fontFamily: "Cairo_800ExtraBold",
   },
   voiceBadgeSpacer: {
     width: 10,
   },
   voiceRecordingBar: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
@@ -865,7 +872,7 @@ const styles = StyleSheet.create({
   },
   voiceRecInfo: {
     flex: 1,
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
@@ -879,11 +886,10 @@ const styles = StyleSheet.create({
   voiceRecText: {
     color: "#991B1B",
     fontSize: 13.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontFamily: "Cairo_700Bold",
   },
   voiceSaveBtn: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 5,
     backgroundColor: "#16A34A",
@@ -894,8 +900,7 @@ const styles = StyleSheet.create({
   voiceSaveText: {
     color: "#FFFFFF",
     fontSize: 12.5,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontFamily: "Cairo_700Bold",
   },
   voiceCancelBtn: {
     width: 36,
@@ -917,8 +922,7 @@ const styles = StyleSheet.create({
   voiceNoticeText: {
     color: "#065F46",
     fontSize: 12,
-    fontFamily: "Cairo-Bold",
-    fontWeight: "700",
+    fontFamily: "Cairo_700Bold",
     textAlign: "center",
   },
 });

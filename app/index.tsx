@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AppState,
   BackHandler,
+  I18nManager,
   Image,
   Platform,
   SafeAreaView,
@@ -13,6 +14,14 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  useFonts,
+  Cairo_400Regular,
+  Cairo_600SemiBold,
+  Cairo_700Bold,
+  Cairo_800ExtraBold,
+} from "@expo-google-fonts/cairo";
 import { Pressable } from "../src/ui/components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -30,7 +39,6 @@ import {
   type VoiceQueueCounts,
 } from "../src/utils/voiceQueue";
 import PromoCarousel from "../src/ui/components/PromoCarousel";
-import { FONTS } from "../src/ui/theme";
 import { sqlite } from "../src/db/local";
 import { useTheme } from "../src/ui/ThemeContext";
 
@@ -45,6 +53,12 @@ type AppRoute = {
 };
 
 const HOME_ROUTE: AppRoute = { tab: "home", mode: "menu", reportKey: "menu" };
+
+// ضبط الاتجاه ديناميكياً ليتطابق على الأجهزة العربية (RTL) والإنجليزية (LTR) دون انعكاس
+const IS_RTL = I18nManager.isRTL;
+const ROW_RTL: "row" | "row-reverse" = IS_RTL ? "row" : "row-reverse";
+const ALIGN_RIGHT: "flex-start" | "flex-end" = IS_RTL ? "flex-start" : "flex-end";
+const TEXT_RIGHT: "left" | "right" = IS_RTL ? "left" : "right";
 
 function sameRoute(a: AppRoute, b: AppRoute) {
   return (
@@ -82,8 +96,16 @@ function fmtAmount(val: number): string {
 }
 
 export default function HomeScreen() {
+  useFonts({
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
+    Cairo_800ExtraBold,
+  });
+
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = width >= 768;
 
   const [route, setRoute] = useState<AppRoute>(HOME_ROUTE);
@@ -105,7 +127,7 @@ export default function HomeScreen() {
     total: 0,
   });
   const pendingVoiceRef = useRef(0);
-  const [navHeight, setNavHeight] = useState(84);
+  const [navHeight, setNavHeight] = useState(92);
   const [sarRate, setSarRate] = useState(140);
   const [refreshing, setRefreshing] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -344,6 +366,7 @@ export default function HomeScreen() {
   const cardBorder = colors.isDark ? colors.border : "#E6ECF5";
   const valueColor = colors.isDark ? "#FFFFFF" : "#0A2A66";
   const labelColor = colors.isDark ? "#CBD5E1" : "#334155";
+  const navBottomPad = Math.max(insets.bottom + 8, Platform.OS === "ios" ? 24 : 22);
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: pageBg }]}>
@@ -355,12 +378,15 @@ export default function HomeScreen() {
           colors={["#073F9C", "#0B2D6C", "#0A2A66"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.9, y: 1 }}
-          style={styles.compactHeader}
+          style={[
+            styles.compactHeader,
+            { paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14) },
+          ]}
         >
           <View style={[styles.compactHeaderInner, isDesktop && styles.desktopInner]}>
             <View style={styles.compactBrandGroup}>
               <Image
-                source={require("../assets/images/flux-logo.png")}
+                source={require("../assets/images/flux-header-logo.png")}
                 style={styles.compactLogo}
                 resizeMode="contain"
               />
@@ -396,42 +422,46 @@ export default function HomeScreen() {
         contentContainerStyle={[
           tab === "home" ? styles.homeScrollContent : styles.scrollBackground,
           tab !== "home" && isDesktop && styles.desktopContent,
-          { paddingBottom: 150 },
+          { paddingBottom: navHeight + 70 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {tab === "home" && (
           <View style={styles.homeWrapper}>
-            {/* 1. الهيدر الكحلي المنحني المعتمد للشاشة الرئيسية */}
+            {/* 1. الهيدر الكحلي المنحني المعتمد للشاشة الرئيسية (الشعار والعنوان على اليمين، الأزرار على اليسار) */}
             <LinearGradient
               colors={["#073F9C", "#0B2D6C", "#0A2A66"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 0.9, y: 1 }}
-              style={[styles.heroHeader, isDesktop && styles.heroHeaderDesktop]}
+              style={[
+                styles.heroHeader,
+                { paddingTop: Math.max(insets.top + 12, Platform.OS === "android" ? 40 : 20) },
+                isDesktop && styles.heroHeaderDesktop,
+              ]}
             >
               <View style={[styles.heroHeaderInner, isDesktop && styles.desktopInner]}>
                 <View style={styles.heroTopRow}>
                   <Image
-                    source={require("../assets/images/flux-logo.png")}
+                    source={require("../assets/images/flux-header-logo.png")}
                     style={styles.heroLogo}
                     resizeMode="contain"
                   />
 
                   <View style={styles.headerActions}>
                     <Pressable
-                      onPress={handleManualRefresh}
-                      accessibilityLabel="تحديث الأرصدة"
-                      style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
-                    >
-                      <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
-                    </Pressable>
-                    <Pressable
                       onPress={() => go("settings")}
                       accessibilityLabel="الإعدادات والحساب"
                       style={styles.headerCircleBtn}
                     >
                       <MaterialCommunityIcons name="account-outline" size={20} color="#FFFFFF" />
+                    </Pressable>
+                    <Pressable
+                      onPress={handleManualRefresh}
+                      accessibilityLabel="تحديث الأرصدة"
+                      style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
+                    >
+                      <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
                     </Pressable>
                   </View>
                 </View>
@@ -445,7 +475,7 @@ export default function HomeScreen() {
 
             {/* 2. منطقة البطاقات المتداخلة مع الهيدر */}
             <View style={[styles.dashboardBody, isDesktop && styles.desktopInner]}>
-              {/* البطاقة الرئيسية العائمة: إجمالي الصناديق + زر أمر صوتي سريع */}
+              {/* البطاقة الرئيسية العائمة: إجمالي الصناديق يميناً + زر أمر صوتي سريع يساراً */}
               <View
                 style={[
                   styles.heroCashCard,
@@ -468,7 +498,11 @@ export default function HomeScreen() {
 
                 <View style={styles.heroCashBottomRow}>
                   <View style={styles.heroAmountWrap}>
-                    <Text style={[styles.heroAmountValue, { color: valueColor }]} numberOfLines={1} adjustsFontSizeToFit>
+                    <Text
+                      style={[styles.heroAmountValue, { color: valueColor }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
                       {fmtAmount(kpis.cashboxes)}{" "}
                       <Text style={styles.heroAmountCur}>YER</Text>
                     </Text>
@@ -533,7 +567,7 @@ export default function HomeScreen() {
                 </Pressable>
               )}
 
-              {/* 3. بطاقات المؤشرات: صف ثنائي (العملاء + الموردون) تليه بطاقة المخزون العريضة (وصف ثلاثي على DeX) */}
+              {/* 3. بطاقات المؤشرات: العملاء يميناً + الموردون يساراً، تليهما بطاقة المخزون العريضة */}
               <View style={[styles.metricsGrid, isDesktop && styles.metricsGridDesktop]}>
                 {/* العملاء (مدينون) */}
                 <View
@@ -546,7 +580,10 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.metricIconBox,
-                      { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF", alignSelf: "flex-end" },
+                      {
+                        backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF",
+                        alignSelf: ALIGN_RIGHT,
+                      },
                     ]}
                   >
                     <MaterialCommunityIcons name="account-group-outline" size={22} color="#0057D9" />
@@ -554,7 +591,11 @@ export default function HomeScreen() {
                   <Text style={[styles.metricTitle, { color: labelColor }]}>
                     العملاء (مدينون)
                   </Text>
-                  <Text style={[styles.metricValue, { color: valueColor }]} numberOfLines={1} adjustsFontSizeToFit>
+                  <Text
+                    style={[styles.metricValue, { color: valueColor }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
                     {fmtAmount(kpis.customers)} <Text style={styles.metricCur}>YER</Text>
                   </Text>
                   <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
@@ -573,7 +614,10 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.metricIconBox,
-                      { backgroundColor: colors.isDark ? "#7F1D1D" : "#FEF2F2", alignSelf: "flex-end" },
+                      {
+                        backgroundColor: colors.isDark ? "#7F1D1D" : "#FEF2F2",
+                        alignSelf: ALIGN_RIGHT,
+                      },
                     ]}
                   >
                     <MaterialCommunityIcons name="truck-delivery-outline" size={22} color="#D91E2A" />
@@ -581,7 +625,11 @@ export default function HomeScreen() {
                   <Text style={[styles.metricTitle, { color: labelColor }]}>
                     الموردون (دائنون)
                   </Text>
-                  <Text style={[styles.metricValue, { color: valueColor }]} numberOfLines={1} adjustsFontSizeToFit>
+                  <Text
+                    style={[styles.metricValue, { color: valueColor }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
                     {fmtAmount(kpis.suppliers)} <Text style={styles.metricCur}>YER</Text>
                   </Text>
                   <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
@@ -632,7 +680,7 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              {/* 4. شريطا الوصول السريع الأفقيان (المحاسبة + الإعدادات) */}
+              {/* 4. شريطا الوصول السريع الأفقيان (المحاسبة يميناً + الإعدادات يساراً) */}
               <View style={styles.quickAccessRow}>
                 <Pressable
                   style={[
@@ -717,7 +765,7 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
-      {/* شريط التنقل السفلي المحدث بالكبسولة الكحلية الوسطية «السريع» */}
+      {/* شريط التنقل السفلي المحدث بترتيب عربي صحيح (الرئيسية يميناً ← الإعدادات يساراً) */}
       <View
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
@@ -726,6 +774,7 @@ export default function HomeScreen() {
         style={[
           styles.bottomNav,
           {
+            paddingBottom: navBottomPad,
             backgroundColor: colors.isDark ? colors.surface : "#FFFFFF",
             borderTopColor: colors.isDark ? colors.border : "#E6ECF5",
           },
@@ -743,7 +792,7 @@ export default function HomeScreen() {
                 styles.navText,
                 {
                   color: tab === "home" ? "#F25C05" : colors.textMuted,
-                  fontFamily: tab === "home" ? "CodecBold" : "Alexandria-Regular",
+                  fontFamily: tab === "home" ? "Cairo_700Bold" : "Cairo_600SemiBold",
                 },
               ]}
             >
@@ -763,7 +812,7 @@ export default function HomeScreen() {
                 styles.navText,
                 {
                   color: tab === "accounting" ? "#F25C05" : colors.textMuted,
-                  fontFamily: tab === "accounting" ? "CodecBold" : "Alexandria-Regular",
+                  fontFamily: tab === "accounting" ? "Cairo_700Bold" : "Cairo_600SemiBold",
                 },
               ]}
             >
@@ -804,7 +853,7 @@ export default function HomeScreen() {
             style={styles.navItem}
           >
             <MaterialCommunityIcons name="magnify" size={24} color={colors.textMuted} />
-            <Text style={[styles.navText, { color: colors.textMuted, fontFamily: "Alexandria-Regular" }]}>
+            <Text style={[styles.navText, { color: colors.textMuted, fontFamily: "Cairo_600SemiBold" }]}>
               البحث
             </Text>
             <View style={styles.activeDotSpacer} />
@@ -821,7 +870,7 @@ export default function HomeScreen() {
                 styles.navText,
                 {
                   color: tab === "settings" ? "#F25C05" : colors.textMuted,
-                  fontFamily: tab === "settings" ? "CodecBold" : "Alexandria-Regular",
+                  fontFamily: tab === "settings" ? "Cairo_700Bold" : "Cairo_600SemiBold",
                 },
               ]}
             >
@@ -907,7 +956,6 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   heroHeader: {
-    paddingTop: Platform.OS === "android" ? 42 : 20,
     paddingBottom: 74,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 34,
@@ -921,16 +969,16 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   heroTopRow: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "space-between",
   },
   heroLogo: {
-    width: 108,
-    height: 56,
+    width: 112,
+    height: 62,
   },
   headerActions: {
-    flexDirection: "row",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 10,
   },
@@ -945,26 +993,25 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   heroTitleBlock: {
-    marginTop: 14,
-    alignItems: "flex-end",
+    marginTop: 12,
+    alignItems: ALIGN_RIGHT,
   },
   heroTitle: {
-    fontFamily: FONTS.heading,
+    fontFamily: "Cairo_800ExtraBold",
     color: "#FFFFFF",
     fontSize: 23,
-    fontWeight: "800",
-    textAlign: "right",
+    textAlign: TEXT_RIGHT,
+    lineHeight: 34,
   },
   heroSubtitle: {
-    fontFamily: "Alexandria-Regular",
+    fontFamily: "Cairo_400Regular",
     color: "#CBD5E1",
-    fontSize: 12.5,
-    textAlign: "right",
-    marginTop: 4,
+    fontSize: 13,
+    textAlign: TEXT_RIGHT,
+    marginTop: 2,
   },
   compactHeader: {
     paddingHorizontal: 18,
-    paddingTop: Platform.OS === "android" ? 38 : 14,
     paddingBottom: 14,
     borderBottomLeftRadius: 22,
     borderBottomRightRadius: 22,
@@ -976,33 +1023,34 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   compactHeaderInner: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "space-between",
     width: "100%",
   },
   compactBrandGroup: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 10,
   },
   compactLogo: {
-    width: 70,
-    height: 40,
+    width: 76,
+    height: 44,
   },
   compactBrandTexts: {
-    alignItems: "flex-end",
+    alignItems: ALIGN_RIGHT,
   },
   compactTitle: {
-    fontFamily: FONTS.heading,
+    fontFamily: "Cairo_700Bold",
     color: "#FFFFFF",
     fontSize: 16,
-    fontWeight: "800",
+    textAlign: TEXT_RIGHT,
   },
   compactSub: {
-    fontFamily: "Alexandria-Regular",
+    fontFamily: "Cairo_400Regular",
     color: "#CBD5E1",
     fontSize: 11,
+    textAlign: TEXT_RIGHT,
     marginTop: 1,
   },
   dashboardBody: {
@@ -1016,17 +1064,17 @@ const styles = StyleSheet.create({
     ...HERO_SHADOW,
   },
   heroCashTopRow: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 10,
   },
   heroCashLabel: {
     fontSize: 14,
-    fontWeight: "700",
-    fontFamily: "Alexandria-Regular",
+    fontFamily: "Cairo_700Bold",
+    textAlign: TEXT_RIGHT,
   },
   heroCashBottomRow: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 14,
@@ -1034,24 +1082,23 @@ const styles = StyleSheet.create({
   },
   heroAmountWrap: {
     flex: 1,
-    alignItems: "flex-end",
+    alignItems: ALIGN_RIGHT,
   },
   heroAmountValue: {
-    fontSize: 24,
-    fontWeight: "800",
-    fontFamily: FONTS.heading,
-    textAlign: "right",
+    fontSize: 23,
+    fontFamily: "Cairo_800ExtraBold",
+    textAlign: TEXT_RIGHT,
   },
   heroAmountCur: {
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "Cairo_600SemiBold",
     color: "#64748B",
   },
   voicePillWrap: {
     position: "relative",
   },
   voicePillBtn: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 6,
     backgroundColor: "#F25C05",
@@ -1067,8 +1114,7 @@ const styles = StyleSheet.create({
   voicePillText: {
     color: "#FFFFFF",
     fontSize: 13,
-    fontWeight: "800",
-    fontFamily: "CodecBold",
+    fontFamily: "Cairo_700Bold",
   },
   voicePillBadge: {
     position: "absolute",
@@ -1087,10 +1133,10 @@ const styles = StyleSheet.create({
   voicePillBadgeText: {
     color: "#FFFFFF",
     fontSize: 10,
-    fontWeight: "800",
+    fontFamily: "Cairo_800ExtraBold",
   },
   voiceStatusStrip: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 8,
     marginTop: 12,
@@ -1107,11 +1153,11 @@ const styles = StyleSheet.create({
   voiceStatusText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: "700",
-    textAlign: "right",
+    fontFamily: "Cairo_600SemiBold",
+    textAlign: TEXT_RIGHT,
   },
   metricsGrid: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     flexWrap: "wrap",
     justifyContent: "space-between",
     marginTop: 14,
@@ -1137,10 +1183,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   metricColHeader: {
-    alignItems: "flex-end",
+    alignItems: ALIGN_RIGHT,
   },
   inventoryRowHeader: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     gap: 10,
   },
@@ -1153,37 +1199,36 @@ const styles = StyleSheet.create({
   },
   metricTitle: {
     fontSize: 13,
-    fontWeight: "700",
-    textAlign: "right",
+    fontFamily: "Cairo_700Bold",
+    textAlign: TEXT_RIGHT,
     marginTop: 12,
   },
   metricValue: {
     fontSize: 19,
-    fontWeight: "800",
-    fontFamily: FONTS.heading,
-    textAlign: "right",
+    fontFamily: "Cairo_800ExtraBold",
+    textAlign: TEXT_RIGHT,
     marginTop: 6,
   },
   metricCur: {
     fontSize: 11.5,
-    fontWeight: "600",
+    fontFamily: "Cairo_600SemiBold",
     color: "#64748B",
   },
   metricSubSar: {
     fontSize: 11,
-    fontWeight: "600",
-    textAlign: "right",
+    fontFamily: "Cairo_600SemiBold",
+    textAlign: TEXT_RIGHT,
     marginTop: 3,
   },
   quickAccessRow: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     justifyContent: "space-between",
     gap: 12,
     marginTop: 14,
   },
   quickTile: {
     flex: 1,
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
@@ -1193,8 +1238,7 @@ const styles = StyleSheet.create({
   },
   quickTileText: {
     fontSize: 15,
-    fontWeight: "800",
-    fontFamily: "CodecBold",
+    fontFamily: "Cairo_700Bold",
   },
   promoWrap: {
     marginTop: 14,
@@ -1214,10 +1258,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   title: {
-    fontSize: 24,
-    textAlign: "left",
+    fontSize: 22,
+    textAlign: TEXT_RIGHT,
     marginTop: 7,
-    fontFamily: "IBMPlexSansArabic-Bold",
+    fontFamily: "Cairo_800ExtraBold",
     width: "100%",
   },
   bottomNav: {
@@ -1227,7 +1271,6 @@ const styles = StyleSheet.create({
     right: 0,
     borderTopWidth: 1,
     paddingTop: 10,
-    paddingBottom: Platform.OS === "ios" ? 24 : 14,
     paddingHorizontal: 8,
     zIndex: 25,
     shadowColor: "#0A2A66",
@@ -1237,7 +1280,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   bottomNavInner: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     justifyContent: "space-around",
     alignItems: "center",
     width: "100%",
@@ -1254,20 +1297,20 @@ const styles = StyleSheet.create({
   },
   navText: {
     fontSize: 11.5,
-    marginTop: 3,
+    marginTop: 2,
   },
   activeDot: {
     width: 5,
     height: 5,
     borderRadius: 2.5,
     backgroundColor: "#F25C05",
-    marginTop: 3,
+    marginTop: 2,
   },
   activeDotSpacer: {
-    height: 8,
+    height: 7,
   },
   centerQuickPill: {
-    flexDirection: "row-reverse",
+    flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
@@ -1283,8 +1326,7 @@ const styles = StyleSheet.create({
   centerQuickPillText: {
     color: "#FFFFFF",
     fontSize: 13.5,
-    fontWeight: "800",
-    fontFamily: "CodecBold",
+    fontFamily: "Cairo_700Bold",
   },
   centerPillBadge: {
     minWidth: 20,
@@ -1298,6 +1340,6 @@ const styles = StyleSheet.create({
   centerPillBadgeText: {
     color: "#FFFFFF",
     fontSize: 11,
-    fontWeight: "800",
+    fontFamily: "Cairo_800ExtraBold",
   },
 });
