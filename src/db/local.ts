@@ -37,6 +37,7 @@ export async function initializeLocalDatabase() {
     CREATE TABLE IF NOT EXISTS item_opening_balances (id TEXT PRIMARY KEY NOT NULL, item_id TEXT NOT NULL UNIQUE, quantity REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, warehouse_id TEXT NOT NULL DEFAULT 'wh-wip', updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, due_date INTEGER NOT NULL, is_sent INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS stock_adjustments (id TEXT PRIMARY KEY NOT NULL, adj_no TEXT NOT NULL UNIQUE, adj_type TEXT NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, warehouse_id TEXT NOT NULL, qty_before REAL NOT NULL DEFAULT 0, qty_change REAL NOT NULL DEFAULT 0, qty_after REAL NOT NULL DEFAULT 0, unit_cost REAL NOT NULL DEFAULT 0, total_value REAL NOT NULL DEFAULT 0, expense_account_code TEXT, notes TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS voice_commands_queue (id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL DEFAULT 'app', audio_uri TEXT, raw_text TEXT, transcript TEXT, parsed_json TEXT, status TEXT NOT NULL DEFAULT 'pending', error_message TEXT, result_summary TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
 
   for (const migration of [
@@ -283,5 +284,6 @@ export async function initializeLocalDatabase() {
     CREATE INDEX IF NOT EXISTS idx_sales_returns_inv ON sales_returns(invoice_id);
     CREATE INDEX IF NOT EXISTS idx_purchase_returns_inv ON purchase_returns(invoice_id);
     CREATE INDEX IF NOT EXISTS idx_stock_adjustments_item ON stock_adjustments(item_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_voice_queue_status ON voice_commands_queue(status, created_at);
   `);
 }

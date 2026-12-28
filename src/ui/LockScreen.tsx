@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Image,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -11,9 +14,21 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as LocalAuthentication from "expo-local-authentication";
+import * as FileSystem from "expo-file-system/legacy";
+import {
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useResponsive } from "./useResponsive";
+import {
+  enqueueVoiceAudio,
+  getPendingVoiceCounts,
+  subscribeVoiceQueue,
+} from "../utils/voiceQueue";
 
 const PIN_KEY = "flux_pin";
 const SESSION_KEY = "flux_session";
@@ -28,7 +43,6 @@ async function readStoredPin(): Promise<string | null> {
   try {
     const legacyPin = await AsyncStorage.getItem(PIN_KEY);
     if (legacyPin) {
-      // Seamless one-time migration from AsyncStorage to SecureStore
       try {
         await SecureStore.setItemAsync(PIN_KEY, legacyPin);
         await AsyncStorage.removeItem(PIN_KEY);
@@ -41,6 +55,11 @@ async function readStoredPin(): Promise<string | null> {
     // Ignore storage read errors
   }
   return null;
+}
+
+export async function verifyPin(entered: string): Promise<boolean> {
+  const saved = await readStoredPin();
+  return saved !== null && saved === entered;
 }
 
 export async function hasPin(): Promise<boolean> {
@@ -66,20 +85,57 @@ export async function setNewPin(pin: string) {
   await AsyncStorage.setItem(SESSION_KEY, "1");
 }
 
+const fmtTimer = (sec: number) =>
+  `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+
+const WAVE_BARS = [8, 16, 11, 22, 14, 24, 12, 17, 9];
+
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const { isTabletOrDex, isLargeTV, height } = useResponsive();
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+
   const [pin, setPin] = useState("");
   const [setupMode, setSetupMode] = useState(false);
   const [firstPin, setFirstPin] = useState("");
   const [error, setError] = useState("");
   const [biometricAvailable, setBiometricAvailable] = useState(false);
 
+  // حالة التسجيل الصوتي السريع من شاشة الدخول (بدون فتح التطبيق)
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [voiceElapsed, setVoiceElapsed] = useState(0);
+  const [isSavingVoice, setIsSavingVoice] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [savedVoiceCount, setSavedVoiceCount] = useState(0);
+
+  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isRecordingRef = useRef(false);
+
   const isCompactHeight = height < 720;
+
+  const stopVoiceTimer = () => {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+  };
+
+  const showTempNotice = (msg: string) => {
+    setVoiceNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setVoiceNotice(null), 3800);
+  };
+
+  const refreshVoiceCount = async () => {
+    const counts = await getPendingVoiceCounts();
+    setSavedVoiceCount(counts.pending + counts.ready);
+  };
 
   useEffect(() => {
     (async () => {
       const exists = await hasPin();
       setSetupMode(!exists);
+      await refreshVoiceCount();
       try {
         const hasHardware = await LocalAuthentication.hasHardwareAsync();
         const isEnrolled = await LocalAuthentication.isEnrolledAsync();
@@ -88,11 +144,30 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         console.log("biometric check failed", e);
       }
     })();
+
+    const unsub = subscribeVoiceQueue(() => {
+      void refreshVoiceCount();
+    });
+
+    return () => {
+      unsub();
+      stopVoiceTimer();
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (isRecordingRef.current) {
+        try {
+          void audioRecorder.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (biometricAvailable && !setupMode) {
-      const timer = setTimeout(() => tryBiometric(), 450);
+    if (biometricAvailable && !setupMode && !isRecordingVoice) {
+      const timer = setTimeout(() => {
+        if (!isRecordingRef.current) void tryBiometric();
+      }, 450);
       return () => clearTimeout(timer);
     }
   }, [biometricAvailable, setupMode]);
@@ -110,8 +185,75 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     }
   };
 
+  const startQuickVoice = async () => {
+    if (isSavingVoice) return;
+    try {
+      setVoiceNotice(null);
+      setError("");
+      const perm = await AudioModule.requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          "إذن المايكروفون",
+          "يرجى السماح للتطبيق باستخدام المايكروفون لحفظ الأوامر الصوتية."
+        );
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      isRecordingRef.current = true;
+      setIsRecordingVoice(true);
+      setVoiceElapsed(0);
+      stopVoiceTimer();
+      voiceTimerRef.current = setInterval(() => {
+        setVoiceElapsed((prev) => prev + 1);
+      }, 1000);
+    } catch (e: any) {
+      showTempNotice(`تعذر بدء التسجيل: ${String(e?.message || e)}`);
+    }
+  };
+
+  const stopAndSaveQuickVoice = async () => {
+    stopVoiceTimer();
+    isRecordingRef.current = false;
+    setIsRecordingVoice(false);
+    setIsSavingVoice(true);
+    try {
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri || null;
+      if (!uri) throw new Error("لم يتم حفظ الملف الصوتي");
+      await enqueueVoiceAudio(uri, "lockscreen");
+      await refreshVoiceCount();
+      showTempNotice("✅ تم حفظ الأمر الصوتي — سيُحلل للاعتماد عند فتح التطبيق");
+    } catch (e: any) {
+      showTempNotice(`تعذر حفظ الأمر الصوتي: ${String(e?.message || e)}`);
+    } finally {
+      setIsSavingVoice(false);
+      setVoiceElapsed(0);
+    }
+  };
+
+  const cancelQuickVoice = async () => {
+    stopVoiceTimer();
+    isRecordingRef.current = false;
+    setIsRecordingVoice(false);
+    setVoiceElapsed(0);
+    try {
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri || null;
+      if (uri) {
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const appendDigit = (d: string) => {
-    if (pin.length >= 4) return;
+    if (isRecordingVoice || pin.length >= 4) return;
     const next = pin + d;
     setPin(next);
     setError("");
@@ -119,6 +261,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   };
 
   const removeDigit = () => {
+    if (isRecordingVoice) return;
     setPin((prev) => prev.slice(0, -1));
     setError("");
   };
@@ -139,8 +282,8 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         setFirstPin("");
       }
     } else {
-      const saved = await readStoredPin();
-      if (saved === entered) onUnlock();
+      const ok = await verifyPin(entered);
+      if (ok) onUnlock();
       else {
         setError("رمز الدخول غير صحيح");
         setPin("");
@@ -148,11 +291,11 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     }
   };
 
-  const promptTitle = setupMode
+  const setupHint = setupMode
     ? firstPin
-      ? "أعد إدخال رمز الدخول للتأكيد"
+      ? "أعد إدخال الرمز للتأكيد"
       : "أنشئ رمز دخول جديد (4 أرقام)"
-    : "أدخل رمز الدخول";
+    : null;
 
   const digits: Array<Array<string>> = [
     ["1", "2", "3"],
@@ -161,170 +304,312 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const heroHeight = isLargeTV ? 270 : isTabletOrDex ? 245 : isCompactHeight ? 185 : 230;
-  const keypadMaxWidth = isLargeTV ? 380 : isTabletOrDex ? 350 : 310;
-  const keyHeight = isLargeTV ? 58 : isCompactHeight ? 48 : 54;
+  const logoHeight = isLargeTV ? 235 : isTabletOrDex ? 205 : isCompactHeight ? 150 : 190;
+  const contentMaxWidth = isLargeTV ? 480 : isTabletOrDex ? 440 : 420;
+  const keyHeight = isLargeTV ? 62 : isCompactHeight ? 50 : 56;
 
   return (
     <LinearGradient
-      colors={["#031A46", "#0A2A66", "#08245A", "#04153B"]}
-      locations={[0, 0.36, 0.68, 1]}
+      colors={["#95CCEB", "#AAD7EF", "#9CCFEE"]}
+      locations={[0, 0.52, 1]}
       start={{ x: 0.5, y: 0 }}
       end={{ x: 0.5, y: 1 }}
       style={styles.root}
     >
+      <StatusBar barStyle="dark-content" backgroundColor="#95CCEB" />
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            isCompactHeight && { paddingVertical: 14 },
-          ]}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          {/* العنوان العلوي */}
-          <Text
+          {/* القسم العلوي السماوي المضيء: العنوان + الشريط المزدوج + الشعار الرسمي */}
+          <View
             style={[
-              styles.subtitle,
-              isLargeTV && { fontSize: 23 },
-              isCompactHeight && { fontSize: 18, marginBottom: 4 },
+              styles.topStage,
+              isCompactHeight && { paddingTop: 12, paddingBottom: 4 },
             ]}
           >
-            نظام فلوكس المحاسبي
-          </Text>
+            <Text
+              style={[
+                styles.title,
+                isLargeTV && { fontSize: 23 },
+                isCompactHeight && { fontSize: 17 },
+              ]}
+            >
+              نظام فلوكس المحاسبي
+            </Text>
 
-          {/* صورة العبوة الأحدث مع الهالة المضيئة */}
-          <View style={[styles.heroWrap, { height: heroHeight }]}>
-            <Image
-              source={require("../../assets/images/flux-product.png")}
-              style={styles.productImage}
-              resizeMode="contain"
-            />
+            {/* الشريط الزخرفي المزدوج (كوبالت + برتقالي) */}
+            <View style={styles.accentBarRow}>
+              <View style={styles.accentBlue} />
+              <View style={styles.accentOrange} />
+            </View>
+
+            {/* الشعار الرسمي flux فلوكس مع الانعكاس الناعم */}
+            <View style={[styles.logoWrap, { height: logoHeight }]}>
+              <Image
+                source={require("../../assets/images/flux-lock-logo.png")}
+                style={styles.logoImage}
+                resizeMode="contain"
+              />
+            </View>
           </View>
 
-          {/* عنوان إدخال الرمز */}
-          <Text
+          {/* القسم السفلي الأبيض المنحني: النقاط + لوحة الأرقام الواسعة + شريط الأمر الصوتي السريع */}
+          <View
             style={[
-              styles.promptTitle,
-              isLargeTV && { fontSize: 25 },
-              isCompactHeight && { fontSize: 19 },
+              styles.bottomSheet,
+              isTabletOrDex && styles.bottomSheetWide,
+              isCompactHeight && { paddingTop: 18, paddingBottom: 16 },
             ]}
           >
-            {promptTitle}
-          </Text>
+            <View style={[styles.sheetInner, { maxWidth: contentMaxWidth }]}>
+              {!!setupHint && <Text style={styles.setupHint}>{setupHint}</Text>}
 
-          {/* مؤشرات الرمز السري */}
-          <View style={styles.dotsRow}>
-            {[0, 1, 2, 3].map((i) => {
-              const filled = i < pin.length;
-              return (
-                <View
-                  key={i}
-                  style={[
-                    styles.dot,
-                    filled ? styles.dotFilled : styles.dotEmpty,
-                  ]}
-                />
-              );
-            })}
-          </View>
-
-          {/* رسالة الخطأ */}
-          <View style={styles.errorWrap}>
-            {error ? (
-              <Text style={styles.errorText}>{error}</Text>
-            ) : (
-              <View style={{ height: 18 }} />
-            )}
-          </View>
-
-          {/* لوحة الأرقام الزجاجية الداكنة */}
-          <View style={[styles.keypadCard, { maxWidth: keypadMaxWidth }]}>
-            {digits.map((row, ri) => (
-              <View
-                key={ri}
-                style={[
-                  styles.padRow,
-                  ri === digits.length - 1 && { marginBottom: 0 },
-                ]}
-              >
-                {row.map((d, di) => {
-                  if (d === "BIO") {
-                    return biometricAvailable && !setupMode ? (
-                      <Pressable
-                        key={di}
-                        accessibilityLabel="الدخول بالبصمة"
-                        android_ripple={{ color: "rgba(242, 92, 5, 0.25)", borderless: false }}
-                        style={({ pressed }) => [
-                          styles.iconOnlyBtn,
-                          { height: keyHeight },
-                          pressed && styles.padBtnPressed,
-                        ]}
-                        onPress={tryBiometric}
-                      >
-                        <MaterialCommunityIcons
-                          name="fingerprint"
-                          size={isLargeTV ? 38 : 34}
-                          color="#F25C05"
-                        />
-                      </Pressable>
-                    ) : (
-                      <View key={di} style={[styles.iconOnlyBtn, { height: keyHeight }]} />
-                    );
-                  }
-
-                  if (d === "DEL") {
-                    return (
-                      <Pressable
-                        key={di}
-                        accessibilityLabel="مسح رقم"
-                        android_ripple={{ color: "rgba(255, 255, 255, 0.16)", borderless: false }}
-                        style={({ pressed }) => [
-                          styles.iconOnlyBtn,
-                          { height: keyHeight },
-                          pressed && styles.padBtnPressed,
-                        ]}
-                        onPress={removeDigit}
-                      >
-                        <MaterialCommunityIcons
-                          name="backspace-outline"
-                          size={isLargeTV ? 32 : 28}
-                          color="#FFFFFF"
-                        />
-                      </Pressable>
-                    );
-                  }
-
+              {/* النقاط الأربع فوق لوحة الأرقام مباشرةً */}
+              <View style={styles.dotsRow}>
+                {[0, 1, 2, 3].map((i) => {
+                  const filled = i < pin.length;
                   return (
-                    <Pressable
-                      key={di}
-                      android_ripple={{ color: "rgba(255, 255, 255, 0.18)", borderless: false }}
-                      style={({ pressed }) => [
-                        styles.padBtn,
-                        { height: keyHeight },
-                        pressed && styles.padBtnPressed,
+                    <View
+                      key={i}
+                      style={[
+                        styles.dot,
+                        filled ? styles.dotFilled : styles.dotEmpty,
                       ]}
-                      onPress={() => appendDigit(d)}
-                    >
-                      <Text
-                        style={[
-                          styles.padBtnText,
-                          isLargeTV && { fontSize: 27 },
-                        ]}
-                      >
-                        {d}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
               </View>
-            ))}
+
+              {!!error ? (
+                <Text style={styles.errorText}>{error}</Text>
+              ) : (
+                <View style={{ height: isCompactHeight ? 10 : 16 }} />
+              )}
+
+              {/* لوحة الأرقام البلاتينية الواسعة */}
+              <View style={styles.keypadWrap}>
+                {digits.map((row, ri) => (
+                  <View
+                    key={ri}
+                    style={[
+                      styles.padRow,
+                      ri === digits.length - 1 && { marginBottom: 0 },
+                    ]}
+                  >
+                    {row.map((d, di) => {
+                      if (d === "BIO") {
+                        return biometricAvailable && !setupMode ? (
+                          <Pressable
+                            key={di}
+                            accessibilityLabel="الدخول بالبصمة"
+                            disabled={isRecordingVoice}
+                            android_ripple={{ color: "rgba(10, 42, 102, 0.12)", borderless: false }}
+                            style={({ pressed }) => [
+                              styles.padBtn,
+                              { height: keyHeight },
+                              pressed && styles.padBtnPressed,
+                              isRecordingVoice && { opacity: 0.45 },
+                            ]}
+                            onPress={tryBiometric}
+                          >
+                            <MaterialCommunityIcons
+                              name="fingerprint"
+                              size={isLargeTV ? 36 : 32}
+                              color="#0A2A66"
+                            />
+                          </Pressable>
+                        ) : (
+                          <View
+                            key={di}
+                            style={[styles.padBtnPlaceholder, { height: keyHeight }]}
+                          />
+                        );
+                      }
+
+                      if (d === "DEL") {
+                        return (
+                          <Pressable
+                            key={di}
+                            accessibilityLabel="مسح رقم"
+                            disabled={isRecordingVoice}
+                            android_ripple={{ color: "rgba(10, 42, 102, 0.12)", borderless: false }}
+                            style={({ pressed }) => [
+                              styles.padBtn,
+                              { height: keyHeight },
+                              pressed && styles.padBtnPressed,
+                              isRecordingVoice && { opacity: 0.45 },
+                            ]}
+                            onPress={removeDigit}
+                          >
+                            <MaterialCommunityIcons
+                              name="backspace-outline"
+                              size={isLargeTV ? 30 : 26}
+                              color="#0A2A66"
+                            />
+                          </Pressable>
+                        );
+                      }
+
+                      return (
+                        <Pressable
+                          key={di}
+                          disabled={isRecordingVoice}
+                          android_ripple={{ color: "rgba(10, 42, 102, 0.12)", borderless: false }}
+                          style={({ pressed }) => [
+                            styles.padBtn,
+                            { height: keyHeight },
+                            pressed && styles.padBtnPressed,
+                            isRecordingVoice && { opacity: 0.45 },
+                          ]}
+                          onPress={() => appendDigit(d)}
+                        >
+                          <Text
+                            style={[
+                              styles.padBtnText,
+                              isLargeTV && { fontSize: 28 },
+                            ]}
+                          >
+                            {d}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
+
+              {/* شريط الأمر الصوتي السريع (كبسولة بلاتينية مع زر مايك برتقالي وموجات صوتية) */}
+              {!setupMode && (
+                <View style={styles.voiceWrap}>
+                  {isRecordingVoice ? (
+                    <View style={styles.voiceRecordingBar}>
+                      <Pressable
+                        onPress={cancelQuickVoice}
+                        accessibilityLabel="إلغاء التسجيل"
+                        style={({ pressed }) => [
+                          styles.voiceCancelBtn,
+                          pressed && { opacity: 0.75 },
+                        ]}
+                      >
+                        <MaterialCommunityIcons name="close" size={20} color="#B91C1C" />
+                      </Pressable>
+
+                      <View style={styles.voiceRecInfo}>
+                        <View style={styles.recDot} />
+                        <Text style={styles.voiceRecText}>
+                          جارٍ التسجيل... {fmtTimer(voiceElapsed)}
+                        </Text>
+                      </View>
+
+                      <Pressable
+                        onPress={stopAndSaveQuickVoice}
+                        accessibilityLabel="إيقاف وحفظ الأمر الصوتي"
+                        style={({ pressed }) => [
+                          styles.voiceSaveBtn,
+                          pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
+                        ]}
+                      >
+                        <MaterialCommunityIcons name="check" size={17} color="#FFFFFF" />
+                        <Text style={styles.voiceSaveText}>حفظ الأمر</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={startQuickVoice}
+                      disabled={isSavingVoice}
+                      accessibilityLabel="تسجيل أمر صوتي سريع بدون فتح التطبيق"
+                      android_ripple={{ color: "rgba(242, 92, 5, 0.14)", borderless: false }}
+                      style={({ pressed }) => [
+                        styles.voiceDock,
+                        pressed && styles.voiceDockPressed,
+                        isSavingVoice && { opacity: 0.65 },
+                      ]}
+                    >
+                      {/* زر المايك البرتقالي المتوهج على اليمين */}
+                      <View style={styles.voiceMicCircle}>
+                        <MaterialCommunityIcons
+                          name="microphone"
+                          size={22}
+                          color="#FFFFFF"
+                        />
+                      </View>
+
+                      {/* موجات صوتية أنيقة */}
+                      <View style={styles.waveWrap} pointerEvents="none">
+                        {WAVE_BARS.map((barH, idx) => (
+                          <View
+                            key={idx}
+                            style={[styles.waveBar, { height: barH }]}
+                          />
+                        ))}
+                      </View>
+
+                      {/* النصوص في المنتصف */}
+                      <View style={styles.voiceTextCol}>
+                        <Text style={styles.voiceBtnTitle} numberOfLines={1}>
+                          {isSavingVoice ? "جارٍ الحفظ..." : "أمر صوتي سريع"}
+                        </Text>
+                        <Text style={styles.voiceBtnSub} numberOfLines={1}>
+                          تسجيل فوري أوفلاين
+                        </Text>
+                      </View>
+
+                      {/* عدّاد الأوامر المحفوظة على اليسار */}
+                      {savedVoiceCount > 0 ? (
+                        <View style={styles.voiceBadge}>
+                          <Text style={styles.voiceBadgeText}>
+                            {savedVoiceCount > 9 ? "9+" : savedVoiceCount}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.voiceBadgeSpacer} />
+                      )}
+                    </Pressable>
+                  )}
+
+                  {!!voiceNotice && (
+                    <View style={styles.voiceNoticeBox}>
+                      <Text style={styles.voiceNoticeText}>{voiceNotice}</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+            </View>
           </View>
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
   );
 }
+
+const KEY_SHADOW = Platform.select({
+  ios: {
+    shadowColor: "#0A2A66",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+  },
+  android: {
+    elevation: 3,
+  },
+  default: {},
+});
+
+const DOCK_SHADOW = Platform.select({
+  ios: {
+    shadowColor: "#0A2A66",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+  },
+  android: {
+    elevation: 4,
+  },
+  default: {},
+});
 
 const styles = StyleSheet.create({
   root: {
@@ -335,82 +620,119 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: "space-between",
+  },
+  topStage: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 24,
+    paddingTop: Platform.OS === "android" ? 26 : 16,
+    paddingBottom: 6,
+    paddingHorizontal: 18,
   },
-  subtitle: {
-    color: "#E2EEFF",
-    fontSize: 20,
-    fontFamily: "Cairo",
-    fontWeight: "600",
-    textAlign: "center",
-    marginBottom: 6,
-    letterSpacing: 0.3,
-  },
-  heroWrap: {
-    width: "100%",
-    maxWidth: 360,
-    alignItems: "center",
-    justifyContent: "center",
-    marginVertical: 4,
-  },
-  productImage: {
-    width: "100%",
-    height: "100%",
-  },
-  promptTitle: {
-    color: "#FFFFFF",
-    fontSize: 22,
+  title: {
+    color: "#0A2A66",
+    fontSize: 19,
     fontFamily: "Cairo-Bold",
     fontWeight: "700",
     textAlign: "center",
-    marginTop: 6,
-    marginBottom: 14,
+    letterSpacing: 0.2,
+  },
+  accentBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    marginTop: 7,
+    marginBottom: 8,
+  },
+  accentBlue: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#0057D9",
+  },
+  accentOrange: {
+    width: 18,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#F25C05",
+  },
+  logoWrap: {
+    width: "92%",
+    maxWidth: 340,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logoImage: {
+    width: "100%",
+    height: "100%",
+  },
+  bottomSheet: {
+    width: "100%",
+    backgroundColor: "#F7F6FB",
+    borderTopLeftRadius: 34,
+    borderTopRightRadius: 34,
+    paddingTop: 22,
+    paddingBottom: 24,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    shadowColor: "#0A2A66",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  bottomSheetWide: {
+    maxWidth: 540,
+    alignSelf: "center",
+    borderRadius: 34,
+    marginBottom: 22,
+  },
+  sheetInner: {
+    width: "100%",
+    alignItems: "center",
+  },
+  setupHint: {
+    color: "#0A2A66",
+    fontSize: 14,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 10,
   },
   dotsRow: {
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
     gap: 16,
-    marginBottom: 10,
+    paddingVertical: 2,
   },
   dot: {
-    width: 17,
-    height: 17,
-    borderRadius: 9,
-    borderWidth: 1.8,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.6,
   },
   dotFilled: {
     backgroundColor: "#F25C05",
-    borderColor: "#FF8A3D",
+    borderColor: "#F25C05",
   },
   dotEmpty: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderColor: "rgba(255, 255, 255, 0.65)",
-  },
-  errorWrap: {
-    minHeight: 20,
-    marginBottom: 14,
-    justifyContent: "center",
-    alignItems: "center",
+    backgroundColor: "#F7F6FB",
+    borderColor: "#7C8AA5",
   },
   errorText: {
-    color: "#FCA5A5",
-    fontSize: 13,
+    color: "#D91E2A",
+    fontSize: 12.5,
     fontFamily: "Cairo-Bold",
     fontWeight: "700",
     textAlign: "center",
+    marginTop: 8,
+    marginBottom: 8,
   },
-  keypadCard: {
+  keypadWrap: {
     width: "100%",
-    backgroundColor: "rgba(28, 56, 108, 0.56)",
-    borderRadius: 22,
-    borderWidth: 1.2,
-    borderColor: "rgba(147, 197, 253, 0.42)",
-    paddingVertical: 16,
-    paddingHorizontal: 16,
   },
   padRow: {
     flexDirection: "row",
@@ -421,30 +743,180 @@ const styles = StyleSheet.create({
   },
   padBtn: {
     flex: 1,
-    backgroundColor: "rgba(96, 125, 172, 0.44)",
-    borderRadius: 15,
+    backgroundColor: "#DDE0E7",
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(191, 219, 254, 0.34)",
+    borderColor: "#FFFFFF",
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
+    ...KEY_SHADOW,
   },
-  iconOnlyBtn: {
+  padBtnPlaceholder: {
     flex: 1,
-    borderRadius: 15,
-    justifyContent: "center",
-    alignItems: "center",
-    overflow: "hidden",
   },
   padBtnPressed: {
-    backgroundColor: "rgba(242, 92, 5, 0.28)",
-    borderColor: "rgba(242, 92, 5, 0.75)",
-    transform: [{ scale: 0.96 }],
+    backgroundColor: "#CFD5E2",
+    borderColor: "#F25C05",
+    transform: [{ scale: 0.965 }],
   },
   padBtnText: {
     fontSize: 24,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#0A2A66",
     fontFamily: "Cairo-Bold",
+  },
+  voiceWrap: {
+    width: "100%",
+    marginTop: 18,
+  },
+  voiceDock: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#DDE0E7",
+    borderRadius: 999,
+    borderWidth: 1.2,
+    borderColor: "#FFFFFF",
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    overflow: "hidden",
+    ...DOCK_SHADOW,
+  },
+  voiceDockPressed: {
+    backgroundColor: "#D2D7E3",
+    transform: [{ scale: 0.985 }],
+  },
+  voiceMicCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#F25C05",
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#F25C05",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.42,
+    shadowRadius: 7,
+    elevation: 5,
+  },
+  waveWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 2,
+  },
+  waveBar: {
+    width: 2.5,
+    borderRadius: 2,
+    backgroundColor: "#8C99B0",
+  },
+  voiceTextCol: {
+    flex: 1,
+    alignItems: "flex-end",
+  },
+  voiceBtnTitle: {
+    color: "#0A2A66",
+    fontSize: 14,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+    textAlign: "right",
+  },
+  voiceBtnSub: {
+    color: "#475569",
+    fontSize: 11,
+    fontFamily: "Tajawal",
+    fontWeight: "500",
+    textAlign: "right",
+    marginTop: 1,
+  },
+  voiceBadge: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#F25C05",
+    paddingHorizontal: 7,
+    justifyContent: "center",
+    alignItems: "center",
+    marginLeft: 4,
+  },
+  voiceBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  voiceBadgeSpacer: {
+    width: 10,
+  },
+  voiceRecordingBar: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 999,
+    borderWidth: 1.4,
+    borderColor: "#FCA5A5",
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    ...DOCK_SHADOW,
+  },
+  voiceRecInfo: {
+    flex: 1,
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  recDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#DC2626",
+  },
+  voiceRecText: {
+    color: "#991B1B",
+    fontSize: 13.5,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+  },
+  voiceSaveBtn: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#16A34A",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  voiceSaveText: {
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+  },
+  voiceCancelBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FEE2E2",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  voiceNoticeBox: {
+    marginTop: 10,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  voiceNoticeText: {
+    color: "#065F46",
+    fontSize: 12,
+    fontFamily: "Cairo-Bold",
+    fontWeight: "700",
+    textAlign: "center",
   },
 });

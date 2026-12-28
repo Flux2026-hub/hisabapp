@@ -48,6 +48,7 @@ type Props = {
   onSelect: (id: string) => void;
   onOpenCalculator: () => void;
   onOpenVoice?: () => void;
+  voiceBadgeCount?: number;
   navHeight: number;
 };
 
@@ -61,6 +62,7 @@ export default function QuickNavBar({
   onSelect,
   onOpenCalculator,
   onOpenVoice,
+  voiceBadgeCount = 0,
   navHeight,
 }: Props) {
   const { colors } = useTheme();
@@ -163,6 +165,11 @@ export default function QuickNavBar({
                   color="#1E40AF"
                 />
                 <Text style={[styles.pillText, { color: colors.text }]}>الصوت</Text>
+                {voiceBadgeCount > 0 && (
+                  <View style={styles.voiceBadge}>
+                    <Text style={styles.voiceBadgeText}>{voiceBadgeCount > 9 ? "9+" : voiceBadgeCount}</Text>
+                  </View>
+                )}
               </Pressable>
             )}
 
@@ -389,6 +396,20 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontSize: 13,
+    fontWeight: "800",
+  },
+  voiceBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#F25C05",
+    paddingHorizontal: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voiceBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
     fontWeight: "800",
   },
   pressed: {

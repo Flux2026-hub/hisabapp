@@ -1,6 +1,6 @@
 import TelegramSettings from '../src/ui/components/TelegramSettings';
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, Image, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { AppState, BackHandler, Image, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Pressable } from "../src/ui/components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -11,6 +11,12 @@ import GlobalSearchModal, { SearchNavigateAction } from "../src/ui/components/Gl
 import QuickNavBar, { QUICK_NAV_ITEMS } from "../src/ui/components/QuickNavBar";
 import CalculatorModal from "../src/ui/components/CalculatorModal";
 import VoiceAssistantModal from "../src/ui/components/VoiceAssistantModal";
+import {
+  getPendingVoiceCounts,
+  processPendingVoiceQueue,
+  subscribeVoiceQueue,
+  type VoiceQueueCounts,
+} from "../src/utils/voiceQueue";
 import PromoCarousel from "../src/ui/components/PromoCarousel";
 import { FONTS } from "../src/ui/theme";
 import { sqlite } from "../src/db/local";
@@ -69,6 +75,8 @@ export default function HomeScreen() {
   const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceCounts, setVoiceCounts] = useState<VoiceQueueCounts>({ pending: 0, ready: 0, failed: 0, total: 0 });
+  const pendingVoiceRef = useRef(0);
   const [navHeight, setNavHeight] = useState(84);
   const [sarRate, setSarRate] = useState(140);
   const scrollRef = useRef<ScrollView>(null);
@@ -114,6 +122,10 @@ export default function HomeScreen() {
   };
 
   const goBackStep = (): boolean => {
+    if (voiceOpen) {
+      setVoiceOpen(false);
+      return true;
+    }
     if (calcOpen) {
       setCalcOpen(false);
       return true;
@@ -218,9 +230,58 @@ export default function HomeScreen() {
   }, [route.tab]);
 
   useEffect(() => {
+    let mounted = true;
+    const syncCounts = async () => {
+      const c = await getPendingVoiceCounts();
+      if (!mounted) return;
+      pendingVoiceRef.current = c.pending;
+      setVoiceCounts(c);
+    };
+
+    void syncCounts().then(() => {
+      void processPendingVoiceQueue().then((res) => {
+        if (!mounted) return;
+        pendingVoiceRef.current = res.counts.pending;
+        setVoiceCounts(res.counts);
+      }).catch(() => {});
+    });
+
+    const unsubQueue = subscribeVoiceQueue(() => {
+      void syncCounts();
+    });
+
+    const appSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void processPendingVoiceQueue().then((res) => {
+          if (!mounted) return;
+          pendingVoiceRef.current = res.counts.pending;
+          setVoiceCounts(res.counts);
+        }).catch(() => {});
+      }
+    });
+
+    const retryInterval = setInterval(() => {
+      if (pendingVoiceRef.current > 0) {
+        void processPendingVoiceQueue().then((res) => {
+          if (!mounted) return;
+          pendingVoiceRef.current = res.counts.pending;
+          setVoiceCounts(res.counts);
+        }).catch(() => {});
+      }
+    }, 20000);
+
+    return () => {
+      mounted = false;
+      unsubQueue();
+      appSub.remove();
+      clearInterval(retryInterval);
+    };
+  }, []);
+
+  useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", goBackStep);
     return () => sub.remove();
-  }, [route, navStack, searchOpen, quickNavOpen, calcOpen]);
+  }, [route, navStack, searchOpen, quickNavOpen, calcOpen, voiceOpen]);
 
   const canGoBack = navStack.length > 0 || route.tab !== "home";
 
@@ -255,6 +316,40 @@ export default function HomeScreen() {
               <Text style={[styles.title, { color: colors.text }]}>لوحة التحكم</Text>
               <Text style={[styles.hint, { color: colors.textMuted }]}>نظرة سريعة على أرصدة المصنع</Text>
             </View>
+
+            {voiceCounts.total > 0 && (
+              <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
+                <Pressable
+                  onPress={() => setVoiceOpen(true)}
+                  style={[
+                    styles.voiceBanner,
+                    {
+                      backgroundColor: voiceCounts.ready > 0
+                        ? (colors.isDark ? "#1E3A5F" : "#EFF6FF")
+                        : (colors.isDark ? "#1E293B" : "#FFF7ED"),
+                      borderColor: voiceCounts.ready > 0 ? "#3B82F6" : "#F97316",
+                    },
+                  ]}
+                >
+                  <View style={[styles.voiceBannerIcon, { backgroundColor: voiceCounts.ready > 0 ? "#1E40AF" : "#F25C05" }]}>
+                    <MaterialCommunityIcons name="microphone" size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1, alignItems: "flex-end" }}>
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: colors.text, textAlign: "right" }}>
+                      {voiceCounts.ready > 0
+                        ? `لديك ${voiceCounts.ready} أمر صوتي جاهز للاعتماد`
+                        : voiceCounts.pending > 0
+                          ? `لديك ${voiceCounts.pending} أمر صوتي محفوظ بانتظار الإنترنت`
+                          : `لديك ${voiceCounts.failed} أمر صوتي يحتاج مراجعة`}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: colors.textMuted, textAlign: "right", marginTop: 1 }}>
+                      اضغط هنا للمراجعة والاعتماد قبل الترحيل
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons name="chevron-left" size={20} color={colors.textMuted} />
+                </Pressable>
+              </View>
+            )}
 
             <PromoCarousel />
 
@@ -407,6 +502,13 @@ export default function HomeScreen() {
               size={22}
               color="#FFFFFF"
             />
+            {voiceCounts.total > 0 && (
+              <View style={styles.navVoiceBadge}>
+                <Text style={styles.navVoiceBadgeText}>
+                  {voiceCounts.total > 9 ? "9+" : voiceCounts.total}
+                </Text>
+              </View>
+            )}
           </View>
           <Text
             style={[
@@ -455,6 +557,7 @@ export default function HomeScreen() {
           setQuickNavOpen(false);
           setVoiceOpen(true);
         }}
+        voiceBadgeCount={voiceCounts.total}
         navHeight={navHeight}
       />
 
@@ -520,4 +623,35 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   navText: { fontSize: 12, marginTop: 2 },
+  navVoiceBadge: {
+    position: "absolute",
+    top: -5,
+    right: -5,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#F25C05",
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+  },
+  navVoiceBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
+  voiceBanner: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1.2,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  voiceBannerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

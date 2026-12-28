@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { Pressable } from "./AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
@@ -17,7 +28,21 @@ import {
   type ParsedCommand,
 } from "../../utils/gemini";
 import { postVoucher } from "../../utils/accountingPostings";
+import {
+  deleteVoiceQueueItem,
+  enqueueVoiceAudio,
+  enqueueVoiceText,
+  getActiveVoiceQueueItems,
+  isNetworkLikeError,
+  markVoiceQueueExecuted,
+  parseQueueItemCommand,
+  processPendingVoiceQueue,
+  retryVoiceQueueItem,
+  subscribeVoiceQueue,
+  type VoiceQueueItem,
+} from "../../utils/voiceQueue";
 import { useTheme } from "../ThemeContext";
+import { useResponsive } from "../useResponsive";
 import GradientButton from "./GradientButton";
 
 type Props = {
@@ -28,6 +53,7 @@ type Props = {
 type ResolvedDraft = {
   parsed: ParsedCommand;
   transcript: string;
+  queueItemId?: string | null;
   cashbox?: { id: string; name: string; currency_code: string; account_code: string } | null;
   party?: { id: string; name: string; type: "customer" | "supplier" } | null;
   account?: { id: string; code: string; name: string } | null;
@@ -61,19 +87,35 @@ const fmt = (v: unknown) =>
 const fmtTimer = (sec: number) =>
   `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 
+const fmtTimeShort = (ts: number) => {
+  try {
+    const d = new Date(ts);
+    const dd = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${dd} · ${hh}:${mm}`;
+  } catch {
+    return "";
+  }
+};
+
 export default function VoiceAssistantModal({ visible, onClose }: Props) {
   const { colors } = useTheme();
+  const { isTabletOrDex, modalMaxWidth } = useResponsive();
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [manualText, setManualText] = useState("");
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState<ResolvedDraft | null>(null);
   const [queryAnswer, setQueryAnswer] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [queueItems, setQueueItems] = useState<VoiceQueueItem[]>([]);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -94,10 +136,47 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     setDraft(null);
     setQueryAnswer(null);
     setErrorMsg(null);
+    setInfoMsg(null);
+  };
+
+  const refreshQueue = async () => {
+    try {
+      const list = await getActiveVoiceQueueItems();
+      setQueueItems(list);
+    } catch {
+      // ignore
+    }
+  };
+
+  const syncQueueNow = async (includeFailed = false) => {
+    if (isSyncingQueue) return;
+    setIsSyncingQueue(true);
+    try {
+      const res = await processPendingVoiceQueue({ includeFailed });
+      await refreshQueue();
+      if (res.analyzedCount > 0) {
+        setInfoMsg(`✅ تم تحليل ${res.analyzedCount} أمر محفوظ وهو جاهز الآن للاعتماد أدناه.`);
+      } else if (res.offline && res.counts.pending > 0) {
+        setInfoMsg("لا يزال الاتصال غير متوفر — ستُحلل الأوامر المحفوظة تلقائياً فور عودة الإنترنت.");
+      }
+    } finally {
+      setIsSyncingQueue(false);
+    }
   };
 
   useEffect(() => {
-    if (!visible) {
+    const unsub = subscribeVoiceQueue(() => {
+      void refreshQueue();
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      void refreshQueue().then(() => {
+        void syncQueueNow(false);
+      });
+    } else {
       if (isRecording) {
         try {
           void audioRecorder.stop();
@@ -173,13 +252,19 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
   const handleQueryIntent = async (parsed: ParsedCommand): Promise<string> => {
     if (parsed.intent === "query_stock") {
-      const items: any[] = (await sqlite.getAllAsync("SELECT name, sku, unit, COALESCE(stock_quantity,0) stock_quantity, COALESCE(average_cost,0) average_cost FROM items ORDER BY name")) || [];
+      const items: any[] =
+        (await sqlite.getAllAsync(
+          "SELECT name, sku, unit, COALESCE(stock_quantity,0) stock_quantity, COALESCE(average_cost,0) average_cost FROM items ORDER BY name"
+        )) || [];
       const found = findBestByName(items, parsed.itemName || parsed.description);
       if (!found) return `لم يتم العثور على صنف باسم «${parsed.itemName || parsed.description}».`;
       return `📦 الصنف: ${found.name} (${found.sku})\nالكمية المتوفرة: ${fmt(found.stock_quantity)} ${found.unit}\nمتوسط التكلفة: ${fmt(found.average_cost)} YER`;
     }
 
-    const customers: any[] = (await sqlite.getAllAsync("SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM customers ORDER BY name")) || [];
+    const customers: any[] =
+      (await sqlite.getAllAsync(
+        "SELECT id, code, name, phone, COALESCE(balance,0) balance, COALESCE(balance_yer,0) balance_yer, COALESCE(balance_sar,0) balance_sar FROM customers ORDER BY name"
+      )) || [];
     const cust = findBestByName(customers, parsed.partyName || parsed.description);
     if (!cust) return `لم يتم العثور على عميل باسم «${parsed.partyName || parsed.description}».`;
 
@@ -208,14 +293,24 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     return "تم تنفيذ الاستعلام.";
   };
 
-  const prepareDraftOrAnswer = async (heardText: string, parsed: ParsedCommand) => {
+  const prepareDraftOrAnswer = async (
+    heardText: string,
+    parsed: ParsedCommand,
+    queueItemId: string | null = null
+  ) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setQueryAnswer(null);
+    setDraft(null);
     setTranscript(heardText);
+
     if (parsed.error) {
       setErrorMsg(parsed.error);
       return;
     }
     if (parsed.intent === "unknown") {
-      setErrorMsg("لم يتم التعرف على أمر محاسبي واضح. جرّب مثلاً: «صرفت 5000 بنزين» أو «كم رصيد أحمد؟».");
+      setErrorMsg("لم يتم التعرف على أمر محاسبي واضح. يمكنك تعديل النص وإعادة التحليل أو حذفه.");
+      if (heardText) setManualText(heardText);
       return;
     }
 
@@ -228,10 +323,14 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     ) {
       const answer = await handleQueryIntent(parsed);
       setQueryAnswer(answer);
+      if (queueItemId) {
+        await markVoiceQueueExecuted(queueItemId, "تم عرض نتيجة الاستعلام");
+        await refreshQueue();
+      }
       return;
     }
 
-    // العمليات المالية: تجهيز بطاقة معاينة وتأكيد قبل الحفظ
+    // العمليات المالية: تجهيز بطاقة معاينة وتأكيد قبل الحفظ (الخيار الثاني)
     const curCode = (parsed.currencyCode || "YER").toUpperCase();
     const curRow: any = await sqlite.getFirstAsync(
       "SELECT code, COALESCE(exchange_rate,1) exchange_rate, COALESCE(is_base,0) is_base FROM currencies WHERE UPPER(code) = ? LIMIT 1",
@@ -266,6 +365,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     setDraft({
       parsed,
       transcript: heardText,
+      queueItemId,
       cashbox,
       party,
       account,
@@ -278,6 +378,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
   const startRecording = async () => {
     try {
       setErrorMsg(null);
+      setInfoMsg(null);
       setQueryAnswer(null);
       setDraft(null);
       const perm = await AudioModule.requestRecordingPermissionsAsync();
@@ -307,7 +408,9 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     setIsRecording(false);
     setIsProcessing(true);
     setErrorMsg(null);
+    setInfoMsg(null);
     let uri: string | null = null;
+    let savedToOfflineQueue = false;
     try {
       await audioRecorder.stop();
       uri = audioRecorder.uri || null;
@@ -319,10 +422,28 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
       if (!base64Audio) throw new Error("التسجيل الصوتي فارغ، حاول التحدث بوضوح");
 
       const { transcript: heard, parsed } = await parseArabicVoiceCommand(base64Audio, "audio/mp4");
+      if (parsed.error && isNetworkLikeError(parsed.error)) {
+        await enqueueVoiceAudio(uri, "app");
+        savedToOfflineQueue = true;
+        await refreshQueue();
+        setInfoMsg("💾 لا يوجد اتصال بالإنترنت — تم حفظ الأمر الصوتي في قائمة الانتظار، وسيُحلل تلقائياً عند عودة النت لمراجعته واعتماده.");
+        return;
+      }
       if (!heard) throw new Error("لم يُسمع كلام واضح في التسجيل");
-      await prepareDraftOrAnswer(heard, parsed);
+      await prepareDraftOrAnswer(heard, parsed, null);
     } catch (e: any) {
       const msg = String(e?.message || e || "");
+      if (uri && isNetworkLikeError(e)) {
+        try {
+          await enqueueVoiceAudio(uri, "app");
+          savedToOfflineQueue = true;
+          await refreshQueue();
+          setInfoMsg("💾 لا يوجد اتصال بالإنترنت — تم حفظ الأمر الصوتي في قائمة الانتظار، وسيُحلل تلقائياً عند عودة النت لمراجعته واعتماده.");
+          return;
+        } catch {
+          // fall through to error
+        }
+      }
       if (msg.includes("مفتاح") || msg.includes("API_KEY_INVALID")) {
         setErrorMsg("مفتاح Gemini API غير مضبوط أو غير صالح — تحقق منه في الإعدادات.");
       } else {
@@ -330,7 +451,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
       }
     } finally {
       setIsProcessing(false);
-      if (uri) {
+      if (uri && !savedToOfflineQueue) {
         await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
       }
     }
@@ -341,21 +462,60 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
     if (!clean) return;
     setIsProcessing(true);
     setErrorMsg(null);
+    setInfoMsg(null);
     setQueryAnswer(null);
     setDraft(null);
     try {
       const parsed = await parseArabicCommand(clean);
-      await prepareDraftOrAnswer(clean, parsed);
+      if (parsed.error && isNetworkLikeError(parsed.error)) {
+        await enqueueVoiceText(clean, "app");
+        setManualText("");
+        await refreshQueue();
+        setInfoMsg("💾 لا يوجد اتصال بالإنترنت — تم حفظ الأمر النصي في قائمة الانتظار ليُحلل تلقائياً عند عودة النت.");
+        return;
+      }
+      await prepareDraftOrAnswer(clean, parsed, null);
     } catch (e: any) {
-      setErrorMsg(String(e?.message || e));
+      if (isNetworkLikeError(e)) {
+        await enqueueVoiceText(clean, "app");
+        setManualText("");
+        await refreshQueue();
+        setInfoMsg("💾 لا يوجد اتصال بالإنترنت — تم حفظ الأمر النصي في قائمة الانتظار ليُحلل تلقائياً عند عودة النت.");
+      } else {
+        setErrorMsg(String(e?.message || e));
+      }
     } finally {
       setIsProcessing(false);
     }
   };
 
+  const reviewQueuedItem = async (item: VoiceQueueItem) => {
+    const parsed = parseQueueItemCommand(item);
+    if (!parsed) {
+      setErrorMsg("تعذر قراءة بيانات الأمر المحفوظ.");
+      return;
+    }
+    await prepareDraftOrAnswer(item.transcript || item.raw_text || "", parsed, item.id);
+  };
+
+  const handleDeleteQueueItem = (item: VoiceQueueItem) => {
+    Alert.alert("حذف الأمر المحفوظ", "هل تريد حذف هذا الأمر من قائمة الانتظار؟", [
+      { text: "إلغاء", style: "cancel" },
+      {
+        text: "حذف",
+        style: "destructive",
+        onPress: async () => {
+          if (draft?.queueItemId === item.id) setDraft(null);
+          await deleteVoiceQueueItem(item.id);
+          await refreshQueue();
+        },
+      },
+    ]);
+  };
+
   const confirmAndSaveDraft = async () => {
     if (!draft) return;
-    const { parsed } = draft;
+    const { parsed, queueItemId } = draft;
     setIsSaving(true);
     try {
       const now = Date.now();
@@ -374,6 +534,10 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
           "INSERT INTO customers (id, code, name, phone, balance, balance_yer, balance_sar, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?)",
           [newId(), code, name, parsed.phone || "", now, now]
         );
+        if (queueItemId) {
+          await markVoiceQueueExecuted(queueItemId, `تمت إضافة العميل ${name} (${code})`);
+          await refreshQueue();
+        }
         Alert.alert("تم بنجاح ✅", `تمت إضافة العميل «${name}» برمز ${code}`);
         resetState();
         return;
@@ -436,6 +600,14 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
           });
         });
 
+        if (queueItemId) {
+          await markVoiceQueueExecuted(
+            queueItemId,
+            `${voucherType === "receipt" ? "سند قبض" : "سند صرف"} ${voucherNo} · ${fmt(amount)} ${curCode}`
+          );
+          await refreshQueue();
+        }
+
         Alert.alert(
           "تم الترحيل بنجاح ✅",
           `${voucherType === "receipt" ? "سند قبض" : "سند صرف"} رقم ${voucherNo}\nالمبلغ: ${fmt(amount)} ${curCode}\nالطرف/الحساب: ${partyName}\nالصندوق: ${draft.cashbox.name}`
@@ -445,10 +617,15 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
       }
 
       if (parsed.intent === "invoice") {
+        if (queueItemId) {
+          await markVoiceQueueExecuted(queueItemId, "تمت مراجعة تفاصيل الفاتورة الصوتية");
+          await refreshQueue();
+        }
         Alert.alert(
-          "تنبيه الفاتورة",
-          "لتفادي أخطاء الأصناف والخصومات، يُفضّل إصدار الفواتير من شاشة «فاتورة مبيعات» مباشرة."
+          "تفاصيل الفاتورة",
+          "لتفادي أخطاء الأصناف والخصومات، يُفضّل إصدار الفواتير من شاشة «فاتورة مبيعات» مباشرة باستخدام البيانات المعروضة."
         );
+        resetState();
       }
     } catch (e: any) {
       Alert.alert("تعذر التنفيذ", String(e?.message || e));
@@ -458,19 +635,29 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
   };
 
   const intentInfo = draft ? INTENT_META[draft.parsed.intent] : null;
+  const readyCount = queueItems.filter((q) => q.status === "ready").length;
+  const pendingCount = queueItems.filter((q) => q.status === "pending").length;
+  const failedCount = queueItems.filter((q) => q.status === "failed").length;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80}
-        style={styles.overlay}
+      <KeyboardAvoidingView
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80}
+        style={[styles.overlay, isTabletOrDex && { justifyContent: "center", alignItems: "center", padding: 16 }]}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+            isTabletOrDex && { width: "92%", maxWidth: modalMaxWidth, borderRadius: 24 },
+          ]}
+        >
           <View style={styles.header}>
             <View style={{ flex: 1, alignItems: "flex-end" }}>
               <Text style={[styles.title, { color: colors.text }]}>المساعد الصوتي الذكي</Text>
               <Text style={[styles.sub, { color: colors.textMuted }]}>
-                تحدث بطبيعتك لتسجيل سند أو استعلام فوري
+                تحدث بطبيعتك — يعمل مع النت ويحفظ أوفلاين للاعتماد لاحقاً
               </Text>
             </View>
             <Pressable onPress={onClose} style={[styles.closeBtn, { backgroundColor: colors.bg }]}>
@@ -505,10 +692,10 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
               <Text style={[styles.micStatus, { color: isRecording ? "#DC2626" : colors.text }]}>
                 {isRecording
-                  ? `جارٍ التسجيل... ${fmtTimer(elapsedSec)} (اضغط للإيقاف والتحليل)`
+                  ? `جارٍ التسجيل... ${fmtTimer(elapsedSec)} (اضغط للإيقاف)`
                   : isProcessing
                     ? "جارٍ التفريغ والتحليل عبر Gemini..."
-                    : "اضغط على المايكروفون وتحدث"}
+                    : "اضغط على المايكروفون وتحدث (يُحفظ تلقائياً بدون نت)"}
               </Text>
             </View>
 
@@ -532,6 +719,14 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
                 onSubmitEditing={analyzeManualText}
               />
             </View>
+
+            {!!infoMsg && (
+              <View style={[styles.infoBox, { backgroundColor: colors.isDark ? "#0C2D48" : "#EFF6FF", borderColor: "#60A5FA" }]}>
+                <Text style={{ fontSize: 12.5, color: colors.isDark ? "#BFDBFE" : "#1E40AF", textAlign: "right", fontWeight: "700", lineHeight: 19 }}>
+                  {infoMsg}
+                </Text>
+              </View>
+            )}
 
             {!!transcript && (
               <View style={[styles.transcriptBox, { backgroundColor: colors.bg, borderColor: colors.border }]}>
@@ -564,7 +759,10 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
               <View style={[styles.previewCard, { backgroundColor: colors.bg, borderColor: colors.border }]}>
                 <View style={styles.previewHead}>
                   <MaterialCommunityIcons name={intentInfo.icon} size={20} color={intentInfo.color} />
-                  <Text style={[styles.previewTitle, { color: intentInfo.color }]}>{intentInfo.label}</Text>
+                  <Text style={[styles.previewTitle, { color: intentInfo.color }]}>
+                    {intentInfo.label}
+                    {draft.queueItemId ? " (من قائمة الانتظار)" : ""}
+                  </Text>
                 </View>
 
                 {draft.parsed.amount > 0 && (
@@ -604,6 +802,17 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
                   </View>
                 )}
 
+                {!!draft.parsed.itemName && (
+                  <View style={styles.kvRow}>
+                    <Text style={[styles.kLbl, { color: colors.textMuted }]}>الصنف:</Text>
+                    <Text style={[styles.vVal, { color: colors.text }]}>
+                      {draft.parsed.itemName}
+                      {draft.parsed.quantity ? ` × ${draft.parsed.quantity}` : ""}
+                      {draft.parsed.unitPrice ? ` (سعر ${fmt(draft.parsed.unitPrice)})` : ""}
+                    </Text>
+                  </View>
+                )}
+
                 {!!draft.parsed.phone && (
                   <View style={styles.kvRow}>
                     <Text style={[styles.kLbl, { color: colors.textMuted }]}>الهاتف:</Text>
@@ -620,7 +829,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
                 <View style={styles.previewActions}>
                   <GradientButton
-                    title="اعتماد وترحيل"
+                    title={draft.parsed.intent === "invoice" ? "تمت المراجعة" : "اعتماد وترحيل"}
                     tone="blue"
                     icon="check-circle-outline"
                     compact
@@ -640,6 +849,172 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
                 </View>
               </View>
             )}
+
+            {/* قسم الأوامر المحفوظة أوفلاين وبانتظار الاعتماد (الخيار الثاني) */}
+            {queueItems.length > 0 && (
+              <View style={[styles.queueSection, { borderTopColor: colors.border }]}>
+                <View style={styles.queueHeader}>
+                  <View style={{ flex: 1, alignItems: "flex-end" }}>
+                    <Text style={[styles.queueTitle, { color: colors.text }]}>
+                      الأوامر المحفوظة ({queueItems.length})
+                    </Text>
+                    <Text style={{ fontSize: 11, color: colors.textMuted, textAlign: "right" }}>
+                      {readyCount > 0 ? `جاهز للاعتماد: ${readyCount}` : ""}
+                      {readyCount > 0 && pendingCount > 0 ? " · " : ""}
+                      {pendingCount > 0 ? `بانتظار النت: ${pendingCount}` : ""}
+                      {failedCount > 0 ? ` · يحتاج مراجعة: ${failedCount}` : ""}
+                    </Text>
+                  </View>
+                  {(pendingCount > 0 || failedCount > 0) && (
+                    <Pressable
+                      onPress={() => syncQueueNow(true)}
+                      disabled={isSyncingQueue}
+                      style={[styles.syncBtn, { backgroundColor: colors.isDark ? "#1E3A5F" : "#EFF6FF", borderColor: colors.border }]}
+                    >
+                      {isSyncingQueue ? (
+                        <ActivityIndicator size="small" color={colors.blue} />
+                      ) : (
+                        <>
+                          <MaterialCommunityIcons name="refresh" size={15} color={colors.blue} />
+                          <Text style={{ fontSize: 11.5, fontWeight: "800", color: colors.blue }}>تحليل الآن</Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={{ gap: 8, marginTop: 8 }}>
+                  {queueItems.map((item) => {
+                    const parsed = parseQueueItemCommand(item);
+                    const meta = parsed ? INTENT_META[parsed.intent] : null;
+                    const srcLabel = item.source === "lockscreen" ? "من شاشة الدخول" : "من التطبيق";
+                    const isSelected = draft?.queueItemId === item.id;
+
+                    return (
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.queueCard,
+                          {
+                            backgroundColor: colors.bg,
+                            borderColor: isSelected
+                              ? "#F25C05"
+                              : item.status === "ready"
+                                ? "#3B82F6"
+                                : colors.border,
+                          },
+                        ]}
+                      >
+                        <View style={styles.queueTopRow}>
+                          <View style={styles.queueBadges}>
+                            <View
+                              style={[
+                                styles.statusPill,
+                                {
+                                  backgroundColor:
+                                    item.status === "ready"
+                                      ? "#DCFCE7"
+                                      : item.status === "pending"
+                                        ? "#FEF3C7"
+                                        : "#FEE2E2",
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: "800",
+                                  color:
+                                    item.status === "ready"
+                                      ? "#15803D"
+                                      : item.status === "pending"
+                                        ? "#B45309"
+                                        : "#B91C1C",
+                                }}
+                              >
+                                {item.status === "ready"
+                                  ? "جاهز للاعتماد"
+                                  : item.status === "pending"
+                                    ? "بانتظار الإنترنت"
+                                    : "تعذر التحليل"}
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 10.5, color: colors.textMuted, fontWeight: "700" }}>
+                              {srcLabel}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 10.5, color: colors.textMuted }}>
+                            {fmtTimeShort(item.created_at)}
+                          </Text>
+                        </View>
+
+                        {item.status === "ready" && parsed && meta && (
+                          <View style={{ marginTop: 6 }}>
+                            <View style={{ flexDirection: "row-reverse", alignItems: "center", gap: 6 }}>
+                              <MaterialCommunityIcons name={meta.icon} size={16} color={meta.color} />
+                              <Text style={{ fontSize: 13, fontWeight: "800", color: meta.color }}>
+                                {meta.label}
+                                {parsed.amount > 0 ? ` · ${fmt(parsed.amount)} ${parsed.currencyCode || "YER"}` : ""}
+                              </Text>
+                            </View>
+                            {!!(item.transcript || parsed.description) && (
+                              <Text style={{ fontSize: 12, color: colors.text, textAlign: "right", marginTop: 3 }} numberOfLines={2}>
+                                "{item.transcript || parsed.description}"
+                              </Text>
+                            )}
+                          </View>
+                        )}
+
+                        {item.status === "pending" && (
+                          <Text style={{ fontSize: 12, color: colors.textMuted, textAlign: "right", marginTop: 5 }}>
+                            {item.raw_text
+                              ? `📝 "${item.raw_text}"`
+                              : "🎤 تسجيل صوتي محفوظ على الجهاز — سيُحلل تلقائياً فور عودة الإنترنت."}
+                          </Text>
+                        )}
+
+                        {item.status === "failed" && (
+                          <Text style={{ fontSize: 12, color: "#DC2626", textAlign: "right", marginTop: 5 }}>
+                            ⚠️ {item.error_message || "تعذر التحليل — يمكنك إعادة المحاولة."}
+                          </Text>
+                        )}
+
+                        <View style={styles.queueActions}>
+                          {item.status === "ready" && (
+                            <Pressable
+                              onPress={() => reviewQueuedItem(item)}
+                              style={[styles.qActionPrimary, { backgroundColor: "#1E40AF" }]}
+                            >
+                              <MaterialCommunityIcons name="check-decagram-outline" size={15} color="#FFFFFF" />
+                              <Text style={styles.qActionPrimaryText}>مراجعة واعتماد</Text>
+                            </Pressable>
+                          )}
+                          {item.status === "failed" && (
+                            <Pressable
+                              onPress={async () => {
+                                await retryVoiceQueueItem(item.id);
+                                await syncQueueNow(false);
+                              }}
+                              style={[styles.qActionPrimary, { backgroundColor: "#F25C05" }]}
+                            >
+                              <MaterialCommunityIcons name="refresh" size={15} color="#FFFFFF" />
+                              <Text style={styles.qActionPrimaryText}>إعادة التحليل</Text>
+                            </Pressable>
+                          )}
+                          <Pressable
+                            onPress={() => handleDeleteQueueItem(item)}
+                            style={[styles.qActionDelete, { borderColor: colors.border }]}
+                          >
+                            <MaterialCommunityIcons name="trash-can-outline" size={15} color="#EF4444" />
+                            <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#EF4444" }}>حذف</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -649,7 +1024,7 @@ export default function VoiceAssistantModal({ visible, onClose }: Props) {
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: "rgba(15,23,42,0.5)", justifyContent: "flex-end" },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, maxHeight: "86%", paddingBottom: 18 },
+  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, maxHeight: "88%", paddingBottom: 18 },
   header: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 10 },
   title: { fontSize: 18, fontFamily: "IBMPlexSansArabic-Bold", textAlign: "right" },
   sub: { fontSize: 11.5, textAlign: "right", marginTop: 2 },
@@ -660,7 +1035,7 @@ const styles = StyleSheet.create({
   micStatus: { fontSize: 12.5, fontWeight: "700", marginTop: 10, textAlign: "center" },
   textRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, marginBottom: 10 },
   textInput: { flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13.5 },
-  sendBtn: { width: 42, height: 42, borderRadius: 10, justifyContent: "center", alignItems: "center" },
+  infoBox: { borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 4, marginBottom: 4 },
   transcriptBox: { borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 4 },
   alertBox: { borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 8 },
   answerBox: { borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 10 },
@@ -671,7 +1046,16 @@ const styles = StyleSheet.create({
   kLbl: { fontSize: 12, fontWeight: "700" },
   vVal: { fontSize: 13, fontWeight: "800", flex: 1, textAlign: "left" },
   previewActions: { flexDirection: "row-reverse", gap: 8, marginTop: 12 },
-  confirmBtn: { flex: 2, paddingVertical: 11, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  confirmBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
-  cancelBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  queueSection: { marginTop: 16, paddingTop: 14, borderTopWidth: 1 },
+  queueHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  queueTitle: { fontSize: 15, fontFamily: "CodecBold", textAlign: "right" },
+  syncBtn: { flexDirection: "row-reverse", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
+  queueCard: { borderWidth: 1.2, borderRadius: 12, padding: 11 },
+  queueTopRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  queueBadges: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  queueActions: { flexDirection: "row-reverse", alignItems: "center", gap: 8, marginTop: 9 },
+  qActionPrimary: { flex: 1, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: 8, borderRadius: 9 },
+  qActionPrimaryText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+  qActionDelete: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, borderWidth: 1 },
 });
