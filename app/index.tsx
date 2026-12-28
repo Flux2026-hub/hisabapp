@@ -1,10 +1,12 @@
 import TelegramSettings from '../src/ui/components/TelegramSettings';
 import { useEffect, useRef, useState } from "react";
 import {
+  Animated,
   AppState,
   BackHandler,
   I18nManager,
   Image,
+  PanResponder,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -95,6 +97,125 @@ function fmtAmount(val: number): string {
   return decPart === "00" ? grouped : `${grouped}.${decPart}`;
 }
 
+type SlideToRevealProps = {
+  isDark: boolean;
+  onReveal: () => void;
+};
+
+const KNOB_SIZE = 44;
+const TRACK_PAD = 5;
+
+function SlideToRevealTrack({ isDark, onReveal }: SlideToRevealProps) {
+  const [trackWidth, setTrackWidth] = useState(280);
+  const maxSlideRef = useRef(220);
+  const onRevealRef = useRef(onReveal);
+  onRevealRef.current = onReveal;
+
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const computed = Math.max(80, trackWidth - KNOB_SIZE - TRACK_PAD * 2);
+    maxSlideRef.current = computed;
+  }, [trackWidth]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        const limit = maxSlideRef.current;
+        const clamped = Math.max(-limit, Math.min(0, g.dx));
+        translateX.setValue(clamped);
+      },
+      onPanResponderRelease: (_, g) => {
+        const limit = maxSlideRef.current;
+        const pulled = -g.dx;
+        if (pulled >= limit * 0.5 || (g.vx < -0.55 && pulled > 36)) {
+          Animated.timing(translateX, {
+            toValue: -limit,
+            duration: 140,
+            useNativeDriver: true,
+          }).start(() => {
+            onRevealRef.current();
+            translateX.setValue(0);
+          });
+        } else {
+          Animated.spring(translateX, {
+            toValue: 0,
+            tension: 120,
+            friction: 14,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateX, {
+          toValue: 0,
+          tension: 120,
+          friction: 14,
+          useNativeDriver: true,
+        }).start();
+      },
+    })
+  ).current;
+
+  const maxSlide = Math.max(80, trackWidth - KNOB_SIZE - TRACK_PAD * 2);
+  const labelOpacity = translateX.interpolate({
+    inputRange: [-maxSlide * 0.65, 0],
+    outputRange: [0.15, 1],
+    extrapolate: "clamp",
+  });
+
+  return (
+    <View
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 100) setTrackWidth(w);
+      }}
+      style={[
+        styles.sliderTrack,
+        {
+          backgroundColor: isDark ? "#1E293B" : "#F1F3F7",
+          borderColor: isDark ? "#334155" : "#DCE2EC",
+        },
+      ]}
+      {...panResponder.panHandlers}
+    >
+      <Animated.Text
+        pointerEvents="none"
+        style={[
+          styles.sliderTrackText,
+          {
+            color: isDark ? "#E2E8F0" : "#1F2937",
+            opacity: labelOpacity,
+          },
+        ]}
+      >
+        اسحب لعرض الأرصدة
+      </Animated.Text>
+
+      <Animated.View
+        style={[
+          styles.sliderKnob,
+          {
+            transform: [{ translateX }],
+          },
+        ]}
+      >
+        <LinearGradient
+          colors={["#FF7A1A", "#F25C05"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.sliderKnobGrad}
+        >
+          <MaterialCommunityIcons name="chevron-double-left" size={24} color="#FFFFFF" />
+        </LinearGradient>
+      </Animated.View>
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   useFonts({
     Cairo_400Regular,
@@ -120,6 +241,7 @@ export default function HomeScreen() {
   const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [balancesRevealed, setBalancesRevealed] = useState(false);
   const [voiceCounts, setVoiceCounts] = useState<VoiceQueueCounts>({
     pending: 0,
     ready: 0,
@@ -143,6 +265,9 @@ export default function HomeScreen() {
 
   const pushRoute = (next: AppRoute) => {
     setQuickNavOpen(false);
+    if (next.tab !== "home") {
+      setBalancesRevealed(false);
+    }
     if (next.tab === "accounting") {
       setAccountingVisited(true);
       lastAccountingRef.current = { mode: next.mode, reportKey: next.reportKey };
@@ -194,6 +319,9 @@ export default function HomeScreen() {
     if (navStack.length > 0) {
       const prev = navStack[navStack.length - 1];
       setNavStack((stk) => stk.slice(0, -1));
+      if (prev.tab !== "home") {
+        setBalancesRevealed(false);
+      }
       if (prev.tab === "accounting") {
         setAccountingVisited(true);
         lastAccountingRef.current = { mode: prev.mode, reportKey: prev.reportKey };
@@ -324,7 +452,9 @@ export default function HomeScreen() {
     });
 
     const appSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
+      if (nextState !== "active") {
+        setBalancesRevealed(false);
+      } else {
         void processPendingVoiceQueue()
           .then((res) => {
             if (!mounted) return;
@@ -361,18 +491,53 @@ export default function HomeScreen() {
   }, [route, navStack, searchOpen, quickNavOpen, calcOpen, voiceOpen]);
 
   const canGoBack = navStack.length > 0 || route.tab !== "home";
-  const pageBg = colors.isDark ? colors.bg : "#F9FAFC";
+  const pageBg = colors.isDark ? colors.bg : "#F8F9FB";
   const cardBg = colors.isDark ? colors.surface : "#FFFFFF";
   const cardBorder = colors.isDark ? colors.border : "#E6ECF5";
   const valueColor = colors.isDark ? "#FFFFFF" : "#0A2A66";
   const labelColor = colors.isDark ? "#CBD5E1" : "#334155";
   const navBottomPad = Math.max(insets.bottom + 8, Platform.OS === "ios" ? 24 : 22);
 
+  const revealItems = [
+    {
+      key: "cashboxes",
+      title: "إجمالي الصناديق",
+      amount: kpis.cashboxes,
+      icon: "wallet-outline" as const,
+      iconColor: "#0057D9",
+      iconBg: colors.isDark ? "#1E3A8A" : "#EFF6FF",
+    },
+    {
+      key: "inventory",
+      title: "قيمة المخزون",
+      amount: kpis.inventory,
+      icon: "cube-outline" as const,
+      iconColor: "#F25C05",
+      iconBg: colors.isDark ? "#7C2D12" : "#FFF7ED",
+    },
+    {
+      key: "suppliers",
+      title: "الموردون (دائنون)",
+      amount: kpis.suppliers,
+      icon: "truck-delivery-outline" as const,
+      iconColor: "#D91E2A",
+      iconBg: colors.isDark ? "#7F1D1D" : "#FEF2F2",
+    },
+    {
+      key: "customers",
+      title: "العملاء (مدينون)",
+      amount: kpis.customers,
+      icon: "account-group-outline" as const,
+      iconColor: "#0A2A66",
+      iconBg: colors.isDark ? "#1E293B" : "#EEF2F7",
+    },
+  ];
+
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: pageBg }]}>
       <StatusBar barStyle="light-content" backgroundColor="#0A2A66" />
 
-      {/* الهيدر المدمج للشاشات الداخلية (المحاسبة والإعدادات) */}
+      {/* الهيدر المدمج للشاشات الداخلية (المحاسبة والإعدادات) بالشعار المعدني الموحد */}
       {tab !== "home" && (
         <LinearGradient
           colors={["#073F9C", "#0B2D6C", "#0A2A66"]}
@@ -398,18 +563,18 @@ export default function HomeScreen() {
 
             <View style={styles.headerActions}>
               <Pressable
-                onPress={handleManualRefresh}
-                accessibilityLabel="تحديث الأرصدة والأوامر"
-                style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
-              >
-                <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
                 onPress={() => go("settings")}
                 accessibilityLabel="الإعدادات"
                 style={styles.headerCircleBtn}
               >
                 <MaterialCommunityIcons name="account-outline" size={20} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                onPress={handleManualRefresh}
+                accessibilityLabel="تحديث الأرصدة والأوامر"
+                style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
+              >
+                <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
               </Pressable>
             </View>
           </View>
@@ -422,21 +587,21 @@ export default function HomeScreen() {
         contentContainerStyle={[
           tab === "home" ? styles.homeScrollContent : styles.scrollBackground,
           tab !== "home" && isDesktop && styles.desktopContent,
-          { paddingBottom: navHeight + 70 },
+          { paddingBottom: navHeight + 68 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {tab === "home" && (
           <View style={styles.homeWrapper}>
-            {/* 1. الهيدر الكحلي المنحني المعتمد للشاشة الرئيسية (الشعار والعنوان على اليمين، الأزرار على اليسار) */}
+            {/* 1. الهيدر الكحلي المنحني المعتمد: الشعار المعدني الشفاف + عنوان أصغر نظيف بدون نص فرعي */}
             <LinearGradient
               colors={["#073F9C", "#0B2D6C", "#0A2A66"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 0.9, y: 1 }}
               style={[
                 styles.heroHeader,
-                { paddingTop: Math.max(insets.top + 12, Platform.OS === "android" ? 40 : 20) },
+                { paddingTop: Math.max(insets.top + 10, Platform.OS === "android" ? 38 : 18) },
                 isDesktop && styles.heroHeaderDesktop,
               ]}
             >
@@ -468,56 +633,65 @@ export default function HomeScreen() {
 
                 <View style={styles.heroTitleBlock}>
                   <Text style={styles.heroTitle}>نظام فلوكس المحاسبي</Text>
-                  <Text style={styles.heroSubtitle}>نظرة سريعة على أرصدة المصنع</Text>
                 </View>
               </View>
             </LinearGradient>
 
-            {/* 2. منطقة البطاقات المتداخلة مع الهيدر */}
+            {/* 2. جسم الصفحة الرئيسية */}
             <View style={[styles.dashboardBody, isDesktop && styles.desktopInner]}>
-              {/* البطاقة الرئيسية العائمة: إجمالي الصناديق يميناً + زر أمر صوتي سريع يساراً */}
+              {/* البطاقة العائمة للخصوصية: تخفي الأرصدة افتراضياً وتكشفها بالسحب + زر أمر صوتي سريع */}
               <View
                 style={[
-                  styles.heroCashCard,
+                  styles.heroPrivacyCard,
                   { backgroundColor: cardBg, borderColor: cardBorder },
                 ]}
               >
-                <View style={styles.heroCashTopRow}>
-                  <View
-                    style={[
-                      styles.metricIconBox,
-                      { backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF" },
-                    ]}
-                  >
-                    <MaterialCommunityIcons name="wallet-outline" size={22} color="#0057D9" />
-                  </View>
-                  <Text style={[styles.heroCashLabel, { color: labelColor }]}>
-                    إجمالي الصناديق
-                  </Text>
-                </View>
-
-                <View style={styles.heroCashBottomRow}>
-                  <View style={styles.heroAmountWrap}>
-                    <Text
-                      style={[styles.heroAmountValue, { color: valueColor }]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
+                <View style={styles.privacyTopRow}>
+                  {/* الجهة اليمنى: أيقونة الإخفاء + نظرة سريعة على أرصدة المصنع */}
+                  <View style={styles.privacyHeaderGroup}>
+                    <Pressable
+                      onPress={() => {
+                        if (balancesRevealed) setBalancesRevealed(false);
+                      }}
+                      accessibilityLabel={balancesRevealed ? "إخفاء الأرصدة" : "الأرصدة مخفية للخصوصية"}
+                      style={[
+                        styles.privacyIconBox,
+                        { backgroundColor: colors.isDark ? "#1E293B" : "#EEF1F5" },
+                      ]}
                     >
-                      {fmtAmount(kpis.cashboxes)}{" "}
-                      <Text style={styles.heroAmountCur}>YER</Text>
-                    </Text>
-                    <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
-                      ≈ {fmtAmount(kpis.cashboxes / sarRate)} SAR
-                    </Text>
+                      <MaterialCommunityIcons
+                        name={balancesRevealed ? "eye-outline" : "eye-off-outline"}
+                        size={22}
+                        color={balancesRevealed ? "#F25C05" : colors.isDark ? "#E2E8F0" : "#1F2937"}
+                      />
+                    </Pressable>
+
+                    <View style={styles.privacyTextsCol}>
+                      <Text
+                        style={[styles.privacyHeading, { color: valueColor }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        نظرة سريعة على أرصدة المصنع
+                      </Text>
+                      <Text
+                        style={[styles.privacySubtext, { color: colors.textMuted }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        الصناديق • المخزون • الموردون • العملاء
+                      </Text>
+                    </View>
                   </View>
 
+                  {/* الجهة اليسرى: زر الأمر الصوتي السريع البرتقالي بشكله الأصلي */}
                   <View style={styles.voicePillWrap}>
                     <Pressable
                       onPress={() => setVoiceOpen(true)}
                       accessibilityLabel="أمر صوتي سريع"
                       style={styles.voicePillBtn}
                     >
-                      <MaterialCommunityIcons name="microphone-outline" size={18} color="#FFFFFF" />
+                      <MaterialCommunityIcons name="microphone-outline" size={16} color="#FFFFFF" />
                       <Text style={styles.voicePillText}>أمر صوتي سريع</Text>
                     </Pressable>
                     {voiceCounts.total > 0 && (
@@ -528,6 +702,97 @@ export default function HomeScreen() {
                       </View>
                     )}
                   </View>
+                </View>
+
+                {/* شريط السحب التفاعلي أو عرض الأرصدة الأربعة عند الكشف */}
+                <View style={styles.privacyActionArea}>
+                  {!balancesRevealed ? (
+                    <SlideToRevealTrack
+                      isDark={colors.isDark}
+                      onReveal={() => {
+                        void fetchKPIs();
+                        setBalancesRevealed(true);
+                      }}
+                    />
+                  ) : (
+                    <View style={styles.revealedWrap}>
+                      <View
+                        style={[
+                          styles.revealedGrid,
+                          isDesktop && styles.revealedGridDesktop,
+                        ]}
+                      >
+                        {revealItems.map((item) => (
+                          <View
+                            key={item.key}
+                            style={[
+                              styles.revealedItem,
+                              isDesktop ? styles.revealedItemQuarter : styles.revealedItemHalf,
+                              {
+                                backgroundColor: colors.isDark ? "#0F172A" : "#F8FAFC",
+                                borderColor: colors.isDark ? "#334155" : "#E6ECF5",
+                              },
+                            ]}
+                          >
+                            <View style={styles.revealedItemHead}>
+                              <View
+                                style={[
+                                  styles.revealedMiniIcon,
+                                  { backgroundColor: item.iconBg },
+                                ]}
+                              >
+                                <MaterialCommunityIcons
+                                  name={item.icon}
+                                  size={16}
+                                  color={item.iconColor}
+                                />
+                              </View>
+                              <Text
+                                style={[styles.revealedItemLabel, { color: labelColor }]}
+                                numberOfLines={1}
+                              >
+                                {item.title}
+                              </Text>
+                            </View>
+                            <Text
+                              style={[styles.revealedItemVal, { color: valueColor }]}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                            >
+                              {fmtAmount(item.amount)}{" "}
+                              <Text style={styles.revealedItemCur}>YER</Text>
+                            </Text>
+                            <Text style={[styles.revealedItemSar, { color: colors.textMuted }]}>
+                              ≈ {fmtAmount(item.amount / sarRate)} SAR
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      <Pressable
+                        onPress={() => setBalancesRevealed(false)}
+                        accessibilityLabel="إخفاء الأرصدة"
+                        style={[
+                          styles.hideBalancesBtn,
+                          { backgroundColor: colors.isDark ? "#1E293B" : "#EEF1F5" },
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name="eye-off-outline"
+                          size={16}
+                          color={colors.isDark ? "#E2E8F0" : "#334155"}
+                        />
+                        <Text
+                          style={[
+                            styles.hideBalancesText,
+                            { color: colors.isDark ? "#E2E8F0" : "#334155" },
+                          ]}
+                        >
+                          إخفاء الأرصدة
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               </View>
 
@@ -567,151 +832,38 @@ export default function HomeScreen() {
                 </Pressable>
               )}
 
-              {/* 3. بطاقات المؤشرات: العملاء يميناً + الموردون يساراً، تليهما بطاقة المخزون العريضة */}
-              <View style={[styles.metricsGrid, isDesktop && styles.metricsGridDesktop]}>
-                {/* العملاء (مدينون) */}
-                <View
-                  style={[
-                    styles.metricCard,
-                    { backgroundColor: cardBg, borderColor: cardBorder },
-                    isDesktop ? styles.metricCardThird : styles.metricCardHalf,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.metricIconBox,
-                      {
-                        backgroundColor: colors.isDark ? "#1E3A8A" : "#EFF6FF",
-                        alignSelf: ALIGN_RIGHT,
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons name="account-group-outline" size={22} color="#0057D9" />
-                  </View>
-                  <Text style={[styles.metricTitle, { color: labelColor }]}>
-                    العملاء (مدينون)
-                  </Text>
-                  <Text
-                    style={[styles.metricValue, { color: valueColor }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
-                    {fmtAmount(kpis.customers)} <Text style={styles.metricCur}>YER</Text>
-                  </Text>
-                  <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
-                    ≈ {fmtAmount(kpis.customers / sarRate)} SAR
-                  </Text>
-                </View>
-
-                {/* الموردون (دائنون) */}
-                <View
-                  style={[
-                    styles.metricCard,
-                    { backgroundColor: cardBg, borderColor: cardBorder },
-                    isDesktop ? styles.metricCardThird : styles.metricCardHalf,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.metricIconBox,
-                      {
-                        backgroundColor: colors.isDark ? "#7F1D1D" : "#FEF2F2",
-                        alignSelf: ALIGN_RIGHT,
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons name="truck-delivery-outline" size={22} color="#D91E2A" />
-                  </View>
-                  <Text style={[styles.metricTitle, { color: labelColor }]}>
-                    الموردون (دائنون)
-                  </Text>
-                  <Text
-                    style={[styles.metricValue, { color: valueColor }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
-                    {fmtAmount(kpis.suppliers)} <Text style={styles.metricCur}>YER</Text>
-                  </Text>
-                  <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
-                    ≈ {fmtAmount(kpis.suppliers / sarRate)} SAR
-                  </Text>
-                </View>
-
-                {/* قيمة المخزون */}
-                <View
-                  style={[
-                    styles.metricCard,
-                    { backgroundColor: cardBg, borderColor: cardBorder },
-                    isDesktop ? styles.metricCardThird : styles.metricCardFull,
-                  ]}
-                >
-                  <View style={isDesktop ? styles.metricColHeader : styles.inventoryRowHeader}>
-                    <View
-                      style={[
-                        styles.metricIconBox,
-                        { backgroundColor: colors.isDark ? "#7C2D12" : "#FFF7ED" },
-                      ]}
-                    >
-                      <MaterialCommunityIcons name="cube-outline" size={22} color="#F25C05" />
-                    </View>
-                    <Text
-                      style={[
-                        styles.metricTitle,
-                        { color: labelColor, marginTop: isDesktop ? 12 : 0 },
-                      ]}
-                    >
-                      قيمة المخزون
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.metricValue,
-                      !isDesktop && { fontSize: 22, marginTop: 10 },
-                      { color: valueColor },
-                    ]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
-                    {fmtAmount(kpis.inventory)} <Text style={styles.metricCur}>YER</Text>
-                  </Text>
-                  <Text style={[styles.metricSubSar, { color: colors.textMuted }]}>
-                    ≈ {fmtAmount(kpis.inventory / sarRate)} SAR
-                  </Text>
-                </View>
+              {/* 3. شاشة العرض المركزية المطوّرة (بدلاً من البطاقات الثلاث المحذوفة) */}
+              <View style={styles.showcaseWrap}>
+                <PromoCarousel />
               </View>
 
-              {/* 4. شريطا الوصول السريع الأفقيان (المحاسبة يميناً + الإعدادات يساراً) */}
+              {/* 4. زرا الوصول السريع (المحاسبة يميناً + الإعدادات يساراً) بدون حد أبيض مع ظل خفيف فقط */}
               <View style={styles.quickAccessRow}>
                 <Pressable
                   style={[
                     styles.quickTile,
-                    { backgroundColor: colors.isDark ? "#1E293B" : "#EFF2F7" },
+                    { backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE" },
                   ]}
                   onPress={() => go("accounting")}
                 >
-                  <MaterialCommunityIcons name="calculator-variant-outline" size={24} color="#0057D9" />
+                  <MaterialCommunityIcons name="calculator-variant-outline" size={24} color="#F25C05" />
                   <Text style={[styles.quickTileText, { color: valueColor }]}>المحاسبة</Text>
                 </Pressable>
 
                 <Pressable
                   style={[
                     styles.quickTile,
-                    { backgroundColor: colors.isDark ? "#1E293B" : "#EFF2F7" },
+                    { backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE" },
                   ]}
                   onPress={() => go("settings")}
                 >
                   <MaterialCommunityIcons
                     name="cog-outline"
                     size={24}
-                    color={colors.isDark ? "#CBD5E1" : "#475569"}
+                    color={colors.isDark ? "#CBD5E1" : "#1F2937"}
                   />
                   <Text style={[styles.quickTileText, { color: valueColor }]}>الإعدادات</Text>
                 </Pressable>
-              </View>
-
-              {/* 5. شريط العروض والبطاقات الترويجية */}
-              <View style={styles.promoWrap}>
-                <PromoCarousel />
               </View>
             </View>
           </View>
@@ -916,15 +1068,16 @@ export default function HomeScreen() {
   );
 }
 
-const CARD_SHADOW = Platform.select({
+const TILE_SHADOW = Platform.select({
   ios: {
     shadowColor: "#0A2A66",
-    shadowOffset: { width: 0, height: 6 },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
-    shadowRadius: 14,
+    shadowRadius: 6,
   },
   android: {
-    elevation: 4,
+    elevation: 2,
+    shadowColor: "rgba(10, 42, 102, 0.35)",
   },
   default: {},
 });
@@ -956,14 +1109,14 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   heroHeader: {
-    paddingBottom: 74,
+    paddingBottom: 68,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 34,
     borderBottomRightRadius: 34,
   },
   heroHeaderDesktop: {
-    paddingTop: 28,
-    paddingBottom: 78,
+    paddingTop: 26,
+    paddingBottom: 72,
   },
   heroHeaderInner: {
     width: "100%",
@@ -974,8 +1127,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   heroLogo: {
-    width: 112,
-    height: 62,
+    width: 118,
+    height: 68,
   },
   headerActions: {
     flexDirection: ROW_RTL,
@@ -993,22 +1146,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   heroTitleBlock: {
-    marginTop: 12,
+    marginTop: 8,
     alignItems: ALIGN_RIGHT,
   },
   heroTitle: {
-    fontFamily: "Cairo_800ExtraBold",
+    fontFamily: "Cairo_700Bold",
     color: "#FFFFFF",
-    fontSize: 23,
+    fontSize: 18,
     textAlign: TEXT_RIGHT,
-    lineHeight: 34,
-  },
-  heroSubtitle: {
-    fontFamily: "Cairo_400Regular",
-    color: "#CBD5E1",
-    fontSize: 13,
-    textAlign: TEXT_RIGHT,
-    marginTop: 2,
+    lineHeight: 26,
   },
   compactHeader: {
     paddingHorizontal: 18,
@@ -1034,8 +1180,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   compactLogo: {
-    width: 76,
-    height: 44,
+    width: 78,
+    height: 46,
   },
   compactBrandTexts: {
     alignItems: ALIGN_RIGHT,
@@ -1043,7 +1189,7 @@ const styles = StyleSheet.create({
   compactTitle: {
     fontFamily: "Cairo_700Bold",
     color: "#FFFFFF",
-    fontSize: 16,
+    fontSize: 15,
     textAlign: TEXT_RIGHT,
   },
   compactSub: {
@@ -1056,73 +1202,77 @@ const styles = StyleSheet.create({
   dashboardBody: {
     paddingHorizontal: 18,
   },
-  heroCashCard: {
-    marginTop: -54,
-    borderRadius: 22,
+  heroPrivacyCard: {
+    marginTop: -48,
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 18,
+    padding: 16,
     ...HERO_SHADOW,
   },
-  heroCashTopRow: {
-    flexDirection: ROW_RTL,
-    alignItems: "center",
-    gap: 10,
-  },
-  heroCashLabel: {
-    fontSize: 14,
-    fontFamily: "Cairo_700Bold",
-    textAlign: TEXT_RIGHT,
-  },
-  heroCashBottomRow: {
+  privacyTopRow: {
     flexDirection: ROW_RTL,
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 14,
+    gap: 8,
+  },
+  privacyHeaderGroup: {
+    flex: 1,
+    flexDirection: ROW_RTL,
+    alignItems: "center",
     gap: 10,
   },
-  heroAmountWrap: {
+  privacyIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  privacyTextsCol: {
     flex: 1,
     alignItems: ALIGN_RIGHT,
   },
-  heroAmountValue: {
-    fontSize: 23,
-    fontFamily: "Cairo_800ExtraBold",
+  privacyHeading: {
+    fontSize: 13.5,
+    fontFamily: "Cairo_700Bold",
     textAlign: TEXT_RIGHT,
   },
-  heroAmountCur: {
-    fontSize: 13,
+  privacySubtext: {
+    fontSize: 10.5,
     fontFamily: "Cairo_600SemiBold",
-    color: "#64748B",
+    textAlign: TEXT_RIGHT,
+    marginTop: 2,
   },
   voicePillWrap: {
     position: "relative",
+    flexShrink: 0,
   },
   voicePillBtn: {
     flexDirection: ROW_RTL,
     alignItems: "center",
-    gap: 6,
+    gap: 5,
     backgroundColor: "#F25C05",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
     borderRadius: 999,
     shadowColor: "#F25C05",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.32,
+    shadowRadius: 6,
+    elevation: 4,
   },
   voicePillText: {
     color: "#FFFFFF",
-    fontSize: 13,
+    fontSize: 11.5,
     fontFamily: "Cairo_700Bold",
   },
   voicePillBadge: {
     position: "absolute",
     top: -7,
     right: -4,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 9.5,
     backgroundColor: "#F25C05",
     borderWidth: 1.8,
     borderColor: "#FFFFFF",
@@ -1132,8 +1282,119 @@ const styles = StyleSheet.create({
   },
   voicePillBadgeText: {
     color: "#FFFFFF",
-    fontSize: 10,
+    fontSize: 9.5,
     fontFamily: "Cairo_800ExtraBold",
+  },
+  privacyActionArea: {
+    marginTop: 15,
+  },
+  sliderTrack: {
+    direction: "ltr",
+    position: "relative",
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  sliderTrackText: {
+    fontSize: 14,
+    fontFamily: "Cairo_700Bold",
+    textAlign: "center",
+    paddingRight: 26,
+  },
+  sliderKnob: {
+    position: "absolute",
+    right: TRACK_PAD,
+    top: (52 - KNOB_SIZE) / 2,
+    width: KNOB_SIZE,
+    height: KNOB_SIZE,
+    borderRadius: KNOB_SIZE / 2,
+    shadowColor: "#F25C05",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  sliderKnobGrad: {
+    width: "100%",
+    height: "100%",
+    borderRadius: KNOB_SIZE / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  revealedWrap: {
+    width: "100%",
+    gap: 10,
+  },
+  revealedGrid: {
+    flexDirection: ROW_RTL,
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 10,
+  },
+  revealedGridDesktop: {
+    flexWrap: "nowrap",
+    gap: 10,
+  },
+  revealedItem: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+  },
+  revealedItemHalf: {
+    width: "48.4%",
+  },
+  revealedItemQuarter: {
+    flex: 1,
+  },
+  revealedItemHead: {
+    flexDirection: ROW_RTL,
+    alignItems: "center",
+    gap: 7,
+  },
+  revealedMiniIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  revealedItemLabel: {
+    flex: 1,
+    fontSize: 11.5,
+    fontFamily: "Cairo_700Bold",
+    textAlign: TEXT_RIGHT,
+  },
+  revealedItemVal: {
+    fontSize: 16,
+    fontFamily: "Cairo_800ExtraBold",
+    textAlign: TEXT_RIGHT,
+    marginTop: 6,
+  },
+  revealedItemCur: {
+    fontSize: 10.5,
+    fontFamily: "Cairo_600SemiBold",
+    color: "#64748B",
+  },
+  revealedItemSar: {
+    fontSize: 10,
+    fontFamily: "Cairo_600SemiBold",
+    textAlign: TEXT_RIGHT,
+    marginTop: 1,
+  },
+  hideBalancesBtn: {
+    flexDirection: ROW_RTL,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  hideBalancesText: {
+    fontSize: 12.5,
+    fontFamily: "Cairo_700Bold",
   },
   voiceStatusStrip: {
     flexDirection: ROW_RTL,
@@ -1156,69 +1417,9 @@ const styles = StyleSheet.create({
     fontFamily: "Cairo_600SemiBold",
     textAlign: TEXT_RIGHT,
   },
-  metricsGrid: {
-    flexDirection: ROW_RTL,
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    marginTop: 14,
-    rowGap: 12,
-  },
-  metricsGridDesktop: {
-    flexWrap: "nowrap",
-    gap: 14,
-  },
-  metricCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 16,
-    ...CARD_SHADOW,
-  },
-  metricCardHalf: {
-    width: "48.2%",
-  },
-  metricCardFull: {
-    width: "100%",
-  },
-  metricCardThird: {
-    flex: 1,
-  },
-  metricColHeader: {
-    alignItems: ALIGN_RIGHT,
-  },
-  inventoryRowHeader: {
-    flexDirection: ROW_RTL,
-    alignItems: "center",
-    gap: 10,
-  },
-  metricIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  metricTitle: {
-    fontSize: 13,
-    fontFamily: "Cairo_700Bold",
-    textAlign: TEXT_RIGHT,
-    marginTop: 12,
-  },
-  metricValue: {
-    fontSize: 19,
-    fontFamily: "Cairo_800ExtraBold",
-    textAlign: TEXT_RIGHT,
-    marginTop: 6,
-  },
-  metricCur: {
-    fontSize: 11.5,
-    fontFamily: "Cairo_600SemiBold",
-    color: "#64748B",
-  },
-  metricSubSar: {
-    fontSize: 11,
-    fontFamily: "Cairo_600SemiBold",
-    textAlign: TEXT_RIGHT,
-    marginTop: 3,
+  showcaseWrap: {
+    marginTop: 16,
+    marginHorizontal: -18,
   },
   quickAccessRow: {
     flexDirection: ROW_RTL,
@@ -1235,14 +1436,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 15,
     paddingHorizontal: 14,
+    ...TILE_SHADOW,
   },
   quickTileText: {
     fontSize: 15,
     fontFamily: "Cairo_700Bold",
-  },
-  promoWrap: {
-    marginTop: 14,
-    marginHorizontal: -18,
   },
   scrollBackground: {
     paddingVertical: 16,
