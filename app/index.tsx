@@ -584,14 +584,6 @@ export default function HomeScreen() {
             ]}
           >
             <View style={[styles.compactHeaderInner, isDesktop && styles.desktopInner]}>
-              <View style={styles.compactBrandGroup}>
-                <Image
-                  source={require("../assets/images/flux-header-logo.png")}
-                  style={[styles.compactLogo, { width: 100, height: 46 }]}
-                  resizeMode="contain"
-                />
-              </View>
-
               <View style={styles.headerActions}>
                 <Pressable
                   onPress={() => go("settings")}
@@ -607,6 +599,14 @@ export default function HomeScreen() {
                 >
                   <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
                 </Pressable>
+              </View>
+
+              <View style={styles.compactBrandGroup}>
+                <Image
+                  source={require("../assets/images/flux-header-logo.png")}
+                  style={[styles.compactLogo, { width: 100, height: 46 }]}
+                  resizeMode="contain"
+                />
               </View>
             </View>
           </View>
