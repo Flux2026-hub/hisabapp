@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  Easing, useEffect, useRef, useState } from "react";
 import {
   Alert,
   I18nManager,
@@ -322,7 +324,46 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const logoHeight = isLargeTV ? 220 : isTabletOrDex ? 195 : isCompactHeight ? 148 : 188;
+  const logoHeight = isLargeTV ? 186 : isTabletOrDex ? 162 : isCompactHeight ? 118 : 146;
+  const logoPulseRef = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(logoPulseRef, {
+          toValue: 1,
+          duration: 1650,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(logoPulseRef, {
+          toValue: 0,
+          duration: 1650,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [logoPulseRef]);
+
+  const logoAnimStyle = {
+    transform: [
+      {
+        translateY: logoPulseRef.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, -3.5],
+        }),
+      },
+      {
+        scale: logoPulseRef.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 1.028],
+        }),
+      },
+    ],
+  };
   const contentMaxWidth = isLargeTV ? 480 : isTabletOrDex ? 440 : 420;
   const keyHeight = isLargeTV ? 62 : isCompactHeight ? 50 : 56;
 
@@ -349,14 +390,14 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
             ]}
           >
             {/* الشعار الرسمي flux فلوكس */}
-            <View style={[styles.logoWrap, { height: logoHeight }]}>
+            <Animated.View style={[styles.logoWrap, { height: logoHeight }, logoAnimStyle]}>
               <ExpoImage
                 source={require("../../assets/images/flux-lock-logo.webp")}
                 style={styles.logoImage}
                 contentFit="contain"
                 autoplay
               />
-            </View>
+            </Animated.View>
 
 
           </View>
@@ -666,8 +707,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#F25C05",
   },
   logoWrap: {
-    width: "88%",
-    maxWidth: 340,
+    width: "76%",
+    maxWidth: 268,
     alignItems: "center",
     justifyContent: "center",
   },

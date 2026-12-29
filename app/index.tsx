@@ -27,6 +27,7 @@ import {
 import { Pressable } from "../src/ui/components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Path } from "react-native-svg";
 import AccountingModule, { AccountingMode } from "../src/ui/AccountingModule";
 import { ReportKey } from "../src/ui/reports";
 import SettingsModule from "../src/ui/SettingsModule";
@@ -539,47 +540,71 @@ export default function HomeScreen() {
 
       {/* الهيدر المدمج للشاشات الداخلية (المحاسبة والإعدادات) بالشعار المعدني الموحد */}
       {tab !== "home" && (
-        <LinearGradient
-          colors={["#073F9C", "#0B2D6C", "#0A2A66"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.9, y: 1 }}
-          style={[
-            styles.compactHeader,
-            {
-              paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14),
-              paddingBottom: 16,
-              borderBottomLeftRadius: 28,
-              borderBottomRightRadius: 28,
-            },
-          ]}
-        >
-          <View style={[styles.compactHeaderInner, isDesktop && styles.desktopInner]}>
-            <View style={styles.compactBrandGroup}>
-              <Image
-                source={require("../assets/images/flux-header-logo.png")}
-                style={[styles.compactLogo, { width: 108, height: 50 }]}
-                resizeMode="contain"
-              />
-            </View>
+        <View style={styles.compactHeaderOuter}>
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 360 128"
+            preserveAspectRatio="none"
+            style={StyleSheet.absoluteFillObject}
+            pointerEvents="none"
+          >
+            <Defs>
+              <SvgLinearGradient id="fluxSubHeaderGrad" x1="0%" y1="0%" x2="90%" y2="100%">
+                <Stop offset="0%" stopColor="#073F9C" />
+                <Stop offset="55%" stopColor="#0B2D6C" />
+                <Stop offset="100%" stopColor="#0A2A66" />
+              </SvgLinearGradient>
+            </Defs>
+            {/* الشريط الفاتح الشفاف أسفل يمين الموجة (مطابق للمعاينة المعتمدة) */}
+            <Path
+              d="M 170 0 L 360 0 L 360 124 C 295 102, 235 95, 170 104 Z"
+              fill={colors.isDark ? "rgba(59, 130, 246, 0.24)" : "#D8E4F3"}
+            />
+            {/* الموجة الكحلية الانسيابية المتدرجة */}
+            <Path
+              d="M 0 0 L 360 0 L 360 104 Q 270 80, 180 104 T 0 104 Z"
+              fill="url(#fluxSubHeaderGrad)"
+            />
+          </Svg>
+          <View
+            style={[
+              styles.compactHeader,
+              {
+                backgroundColor: "transparent",
+                paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14),
+                paddingBottom: 48,
+              },
+            ]}
+          >
+            <View style={[styles.compactHeaderInner, isDesktop && styles.desktopInner]}>
+              <View style={styles.compactBrandGroup}>
+                <Image
+                  source={require("../assets/images/flux-header-logo.png")}
+                  style={[styles.compactLogo, { width: 100, height: 46 }]}
+                  resizeMode="contain"
+                />
+              </View>
 
-            <View style={styles.headerActions}>
-              <Pressable
-                onPress={() => go("settings")}
-                accessibilityLabel="الإعدادات"
-                style={styles.headerCircleBtn}
-              >
-                <MaterialCommunityIcons name="account-outline" size={20} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
-                onPress={handleManualRefresh}
-                accessibilityLabel="تحديث الأرصدة والأوامر"
-                style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
-              >
-                <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
-              </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => go("settings")}
+                  accessibilityLabel="الإعدادات"
+                  style={styles.headerCircleBtn}
+                >
+                  <MaterialCommunityIcons name="account-outline" size={20} color="#FFFFFF" />
+                </Pressable>
+                <Pressable
+                  onPress={handleManualRefresh}
+                  accessibilityLabel="تحديث الأرصدة والأوامر"
+                  style={[styles.headerCircleBtn, refreshing && { opacity: 0.6 }]}
+                >
+                  <MaterialCommunityIcons name="sync" size={20} color="#FFFFFF" />
+                </Pressable>
+              </View>
             </View>
           </View>
-        </LinearGradient>
+        </View>
       )}
 
       {/* المحتوى الرئيسي */}
@@ -1128,8 +1153,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   heroLogo: {
-    width: 118,
-    height: 68,
+    width: 94,
+    height: 54,
   },
   headerActions: {
     flexDirection: ROW_RTL,
@@ -1156,6 +1181,11 @@ const styles = StyleSheet.create({
     fontSize: 18,
     textAlign: TEXT_RIGHT,
     lineHeight: 26,
+  },
+  compactHeaderOuter: {
+    width: "100%",
+    backgroundColor: "transparent",
+    overflow: "hidden",
   },
   compactHeader: {
     paddingHorizontal: 18,
