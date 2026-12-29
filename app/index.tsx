@@ -545,20 +545,21 @@ export default function HomeScreen() {
           end={{ x: 0.9, y: 1 }}
           style={[
             styles.compactHeader,
-            { paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14) },
+            {
+              paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14),
+              paddingBottom: 16,
+              borderBottomLeftRadius: 28,
+              borderBottomRightRadius: 28,
+            },
           ]}
         >
           <View style={[styles.compactHeaderInner, isDesktop && styles.desktopInner]}>
             <View style={styles.compactBrandGroup}>
               <Image
                 source={require("../assets/images/flux-header-logo.png")}
-                style={styles.compactLogo}
+                style={[styles.compactLogo, { width: 108, height: 50 }]}
                 resizeMode="contain"
               />
-              <View style={styles.compactBrandTexts}>
-                <Text style={styles.compactTitle}>نظام فلوكس المحاسبي</Text>
-                <Text style={styles.compactSub}>{getRouteTitle(route)}</Text>
-              </View>
             </View>
 
             <View style={styles.headerActions}>

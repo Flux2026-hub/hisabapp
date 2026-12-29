@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   I18nManager,
-  Image,
   Platform,
   Pressable,
   SafeAreaView,
@@ -23,6 +22,7 @@ import {
   useAudioRecorder,
 } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
+import { Image as ExpoImage } from "expo-image";
 import {
   useFonts,
   Cairo_400Regular,
@@ -322,7 +322,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const logoHeight = isLargeTV ? 200 : isTabletOrDex ? 175 : isCompactHeight ? 132 : 168;
+  const logoHeight = isLargeTV ? 220 : isTabletOrDex ? 195 : isCompactHeight ? 148 : 188;
   const contentMaxWidth = isLargeTV ? 480 : isTabletOrDex ? 440 : 420;
   const keyHeight = isLargeTV ? 62 : isCompactHeight ? 50 : 56;
 
@@ -350,29 +350,15 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
           >
             {/* الشعار الرسمي flux فلوكس */}
             <View style={[styles.logoWrap, { height: logoHeight }]}>
-              <Image
-                source={require("../../assets/images/flux-lock-logo.png")}
+              <ExpoImage
+                source={require("../../assets/images/flux-lock-logo.webp")}
                 style={styles.logoImage}
-                resizeMode="contain"
+                contentFit="contain"
+                autoplay
               />
             </View>
 
-            {/* العنوان أسفل الشعار مباشرةً */}
-            <Text
-              style={[
-                styles.title,
-                isLargeTV && { fontSize: 23 },
-                isCompactHeight && { fontSize: 17 },
-              ]}
-            >
-              نظام فلوكس المحاسبي
-            </Text>
 
-            {/* الشريط الزخرفي المزدوج (كوبالت + برتقالي) أسفل العنوان */}
-            <View style={styles.accentBarRow}>
-              <View style={styles.accentBlue} />
-              <View style={styles.accentOrange} />
-            </View>
           </View>
 
           {/* القسم السفلي الأبيض المنحني: النقاط + لوحة الأرقام الواسعة + شريط الأمر الصوتي السريع */}
@@ -681,7 +667,7 @@ const styles = StyleSheet.create({
   },
   logoWrap: {
     width: "88%",
-    maxWidth: 320,
+    maxWidth: 340,
     alignItems: "center",
     justifyContent: "center",
   },

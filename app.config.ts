@@ -28,6 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     output: 'static'
   },
   plugins: [
+    "expo-image",
     'expo-router',
     './plugins/withSamsungDex',
     'expo-font',
