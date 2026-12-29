@@ -1,7 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Animated,
-  Easing, useEffect, useRef, useState } from "react";
-import {
+  Easing,
   Alert,
   I18nManager,
   Platform,

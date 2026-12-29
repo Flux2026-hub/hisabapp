@@ -546,7 +546,7 @@ export default function HomeScreen() {
             height="100%"
             viewBox="0 0 360 128"
             preserveAspectRatio="none"
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             pointerEvents="none"
           >
             <Defs>
