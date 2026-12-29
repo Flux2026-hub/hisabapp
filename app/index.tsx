@@ -572,6 +572,12 @@ export default function HomeScreen() {
               styles.compactHeader,
               {
                 backgroundColor: "transparent",
+                elevation: 0,
+                shadowOpacity: 0,
+                shadowRadius: 0,
+                borderBottomWidth: 0,
+                borderBottomLeftRadius: 0,
+                borderBottomRightRadius: 0,
                 paddingTop: Math.max(insets.top + 8, Platform.OS === "android" ? 36 : 14),
                 paddingBottom: 48,
               },
