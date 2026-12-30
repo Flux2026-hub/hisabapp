@@ -24,6 +24,8 @@ import {
   useAudioRecorder,
 } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, RadialGradient, Stop, Circle, Rect } from "react-native-svg";
 import { Image as ExpoImage } from "expo-image";
 import {
   useFonts,
@@ -324,7 +326,9 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     ["BIO", "0", "DEL"],
   ];
 
-  const logoHeight = isLargeTV ? 186 : isTabletOrDex ? 162 : isCompactHeight ? 118 : 146;
+  const insets = useSafeAreaInsets();
+  const bottomSafePad = Math.max(insets.bottom + 18, Platform.OS === "android" ? 46 : 26);
+  const logoHeight = isLargeTV ? 176 : isTabletOrDex ? 152 : isCompactHeight ? 108 : 134;
   const logoPulseRef = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -376,6 +380,37 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
       style={styles.root}
     >
       <StatusBar barStyle="dark-content" backgroundColor="#E3E8EF" />
+      {/* تأثيرات ضوئية وحلقات هندسية ناعمة للخلفية الرمادية الفضية */}
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 360 760"
+        preserveAspectRatio="xMidYMin slice"
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      >
+        <Defs>
+          <RadialGradient id="fluxLockBlueGlow" cx="12%" cy="8%" r="48%">
+            <Stop offset="0%" stopColor="#0057D9" stopOpacity="0.16" />
+            <Stop offset="100%" stopColor="#0057D9" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient id="fluxLockOrangeGlow" cx="92%" cy="10%" r="46%">
+            <Stop offset="0%" stopColor="#F25C05" stopOpacity="0.15" />
+            <Stop offset="100%" stopColor="#F25C05" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient id="fluxLockCenterHalo" cx="50%" cy="22%" r="38%">
+            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
+            <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="360" height="760" fill="url(#fluxLockBlueGlow)" />
+        <Rect x="0" y="0" width="360" height="760" fill="url(#fluxLockOrangeGlow)" />
+        <Rect x="0" y="0" width="360" height="760" fill="url(#fluxLockCenterHalo)" />
+        <Circle cx="348" cy="36" r="108" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.52)" strokeWidth="1.4" />
+        <Circle cx="348" cy="36" r="76" fill="none" stroke="rgba(255,255,255,0.36)" strokeWidth="1.2" />
+        <Circle cx="-18" cy="295" r="126" fill="none" stroke="rgba(255,255,255,0.44)" strokeWidth="1.4" />
+        <Circle cx="-18" cy="295" r="92" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.1" />
+      </Svg>
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -405,7 +440,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
           {/* القسم السفلي الأبيض المنحني: النقاط + لوحة الأرقام الواسعة + شريط الأمر الصوتي السريع */}
           <View
             style={[
-              styles.bottomSheet,
+              styles.bottomSheet, { paddingTop: isCompactHeight ? 14 : 18, paddingBottom: bottomSafePad },
               isTabletOrDex && styles.bottomSheetWide,
               isCompactHeight && { paddingTop: 18, paddingBottom: 16 },
             ]}
