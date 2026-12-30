@@ -129,6 +129,8 @@ export const Pressable = React.forwardRef<View, PressableProps>(
         {
           backgroundColor: "transparent",
           overflow: "hidden",
+          borderWidth: 0,
+          borderColor: "transparent",
         },
       ];
     };
@@ -163,6 +165,8 @@ export const TouchableOpacity = React.forwardRef<any, TouchableOpacityProps>(
           {
             backgroundColor: "transparent",
             overflow: "hidden",
+            borderWidth: 0,
+            borderColor: "transparent",
           },
         ]}
         {...rest}
