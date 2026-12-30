@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "../components/BackButton";
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "../components/AutoGradient";
 import { sqlite } from "../../db/local";
@@ -231,9 +232,7 @@ export default function AccountsReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-      <Pressable onPress={onBack} style={styles.backWrap}>
-        <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
-      </Pressable>
+      <BackButton onPress={onBack} label="العودة إلى التقارير" />
 
       <ReportHeader
         title="تقرير أرصدة الحسابات"

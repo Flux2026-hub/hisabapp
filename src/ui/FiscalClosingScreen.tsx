@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -173,9 +174,7 @@ export default function FiscalClosingScreen({ onBack, isActive = true }: { onBac
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-      <Pressable onPress={onBack} style={styles.backWrap}>
-        <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-      </Pressable>
+      <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
       <BrandBanner />
       <Text style={[styles.screenTitle, { color: colors.text }]}>إقفال الفترة / السنة المالية</Text>

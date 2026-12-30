@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
@@ -201,9 +202,7 @@ export default function ProductionOrderScreen({ onBack, isActive = true }: { onB
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>أمر الإنتاج</Text>

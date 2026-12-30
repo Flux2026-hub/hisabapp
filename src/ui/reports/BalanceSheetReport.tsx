@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "../components/BackButton";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../components/AutoGradient";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -311,9 +312,7 @@ export default function BalanceSheetReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-      <Pressable onPress={onBack} style={styles.backWrap}>
-        <Text style={[styles.back, { color: colors.blue }]}>‹ العودة إلى التقارير</Text>
-      </Pressable>
+      <BackButton onPress={onBack} label="العودة إلى التقارير" />
 
       <ReportHeader
         title="الميزانية العمومية (المركز المالي)"

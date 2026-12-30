@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -351,6 +352,46 @@ export default function PurchaseInv({ onBack, isActive = true }: { onBack: () =>
     ]);
   };
 
+  const copyInvoiceFrom = async (invoiceId: string) => {
+    Alert.alert("إضافة من فاتورة", "سيتم فتح فاتورة جديدة بنفس بيانات هذه الفاتورة بتاريخ اليوم. متابعة؟", [
+      { text: "إلغاء", style: "cancel" },
+      {
+        text: "متابعة",
+        onPress: async () => {
+          try {
+            const inv: any = await sqlite.getFirstAsync("SELECT * FROM invoices WHERE id = ?", [invoiceId]);
+            if (!inv) return;
+            const invLines: any = await sqlite.getAllAsync(`SELECT l.*, i.name as item_name, i.sku as item_sku, i.unit as item_unit FROM invoice_lines l LEFT JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ?`, [invoiceId]);
+            const oldSupplier = suppliers.find((s) => s.id === inv.party_id);
+            const oldCurrency = currencies.find((c) => c.code === inv.currency_code);
+            const oldCashbox = cashboxes.find((c) => c.id === inv.cashbox_id);
+            const oldPaymentType = (inv.payment_type as PaymentType) || "cash";
+
+            setEditingId(null);
+            setEditingNo("");
+            if (inv.created_at) setDateStr(toLocalDateStr(new Date(inv.created_at)));
+
+            if (oldSupplier) { setSupplier(oldSupplier); setSupplierSearch(oldSupplier.name); }
+            if (oldCurrency) setCurrency(oldCurrency);
+            setCashbox(oldCashbox || null);
+            setNotes(inv.notes || "");
+            setPaymentType(oldPaymentType);
+            setPaidAmountStr(oldPaymentType === "credit" && Number(inv.paid_amount) > 0 ? String(inv.paid_amount) : "");
+            setLines((invLines || []).map((l: any) => ({
+              key: newId(),
+              itemId: l.item_id,
+              itemName: l.item_name || l.description || "—",
+              itemSku: l.item_sku || "",
+              unit: l.item_unit || "",
+              quantity: Number(l.quantity),
+              unitPrice: Number(l.unit_price),
+            })));
+          } catch (e) { Alert.alert("تعذر التعديل", String(e)); }
+        },
+      },
+    ]);
+  };
+
   const save = () => {
     if (!canSave || !supplier || !currency) return;
     const sym = currency.symbol || currency.code;
@@ -514,9 +555,7 @@ export default function PurchaseInv({ onBack, isActive = true }: { onBack: () =>
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
 
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>{editingNo ? `تعديل الفاتورة ${editingNo}` : "فاتورة مشتريات جديدة"}</Text>
@@ -814,11 +853,11 @@ export default function PurchaseInv({ onBack, isActive = true }: { onBack: () =>
                     </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
-                      accessibilityLabel="مشاركة PDF"
-                      onPress={() => printInvoiceById(h.id, "share")}
+                      accessibilityLabel="إضافة من هذه الفاتورة"
+                      onPress={() => copyInvoiceFrom(h.id)}
                       style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
+                      <MaterialCommunityIcons name="content-copy" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}

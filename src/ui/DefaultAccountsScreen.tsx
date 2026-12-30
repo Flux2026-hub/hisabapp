@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
@@ -163,7 +164,7 @@ export default function DefaultAccountsScreen({ onBack, isActive = true }: { onB
   return (
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        <Pressable style={styles.back} onPress={onBack}><Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text></Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>الحسابات الافتراضية</Text>
         <Text style={[styles.hint, { color: colors.textMuted }]}>اربط كل وظيفة محاسبية بحساب تفصيلي موجود في دليل الحسابات لضمان توازن المشتريات والإنتاج والمبيعات.</Text>

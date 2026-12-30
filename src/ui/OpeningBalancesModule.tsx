@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -266,9 +267,7 @@ export default function OpeningBalancesModule({ onBack, isActive = true }: { onB
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         {onBack && (
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} onPress={onBack} style={styles.back}>
-            <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-          </Pressable>
+          <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
         )}
         <BrandBanner />
         <Text style={[styles.title, { color: colors.text }]}>الأرصدة الافتتاحية</Text>

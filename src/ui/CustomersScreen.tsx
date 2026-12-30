@@ -1,4 +1,5 @@
 import { printPartyStatement } from "../utils/quickStatement";
+import BackButton from "./components/BackButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
@@ -189,9 +190,7 @@ export default function CustomersScreen({ kind, onBack, initialPartyId, targetNo
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContainer}>
 
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
         <BrandBanner />
         <Text style={[styles.screenTitle, { marginTop: 15, color: colors.text }]}>{cfg.plural}</Text>

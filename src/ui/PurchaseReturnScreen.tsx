@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import { sqlite } from "../db/local";
@@ -150,9 +151,7 @@ export default function PurchaseReturnScreen({ invoiceId, onBack }: { invoiceId:
   return (
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة لسجل المشتريات</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة لسجل المشتريات" />
 
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[styles.screenTitle, { color: colors.text }]}>مرتجع مشتريات</Text>

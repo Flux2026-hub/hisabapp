@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "../components/BackButton";
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "../components/AutoGradient";
 import { sqlite } from "../../db/local";
@@ -242,11 +243,7 @@ export default function StockCardReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-      <Pressable onPress={back} style={styles.backWrap}>
-        <Text style={[styles.back, { color: colors.blue }]}>
-          {selected ? "‹ العودة لقائمة الأصناف" : "‹ العودة إلى التقارير"}
-        </Text>
-      </Pressable>
+      <BackButton onPress={back} label={selected ? "‹ العودة لقائمة الأصناف" : "‹ العودة إلى التقارير"} />
 
       <ReportHeader
         title={selected ? `بطاقة الصنف: ${selected.name}` : "بطاقة حركة الصنف (Stock Card)"}

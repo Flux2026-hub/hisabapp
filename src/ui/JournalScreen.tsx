@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -684,6 +685,30 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
     }
   };
 
+  const copyEntryFrom = async (h: any) => {
+    try {
+      const dbLines: any = await sqlite.getAllAsync(
+        "SELECT * FROM journal_lines WHERE entry_id = ?",
+        [h.id]
+      );
+      const mapped = mapDbLines(dbLines, h.currency_code || baseCode, Number(h.exchange_rate) || 1);
+      setDescription(String(h.description || ""));
+      setDateStr(localDateStr(new Date(Number(h.created_at) || Date.now())));
+      const historyCurrency = currencies.find((c: any) => c.code === h.currency_code) || baseCurrency;
+      if (historyCurrency) {
+        setCurrency(historyCurrency);
+        setCurrencySearch("");
+        setExchangeRate(historyCurrency.isBase ? "1" : String(h.exchange_rate || historyCurrency.effectiveRate || 1));
+      }
+      setLines(mapped);
+      setEditingEntryId(null);
+      setEditingEntryNo(String(h.entry_no || ""));
+      Alert.alert("إضافة من قيد", `تم نسخ بيانات القيد ${h.entry_no} لإنشاء قيد جديد بتاريخ اليوم.`);
+    } catch (e) {
+      Alert.alert("تعذر التعديل", String(e));
+    }
+  };
+
   const printEntry = async (h: any, mode: "print" | "pdf" | "preview") => {
     try {
       const dbLines: any[] = await sqlite.getAllAsync(
@@ -754,9 +779,7 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
   return (
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.08)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>
@@ -1328,11 +1351,11 @@ export default function JournalScreen({ onBack, isActive = true }: { onBack: () 
                     </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
-                      accessibilityLabel="مشاركة PDF"
-                      onPress={() => printEntry(h, "pdf")}
+                      accessibilityLabel="إضافة من هذا القيد"
+                      onPress={() => copyEntryFrom(h)}
                       style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
+                      <MaterialCommunityIcons name="content-copy" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}

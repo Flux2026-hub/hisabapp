@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import BackButton from "./components/BackButton";
 import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Pressable } from "./components/AutoGradient";
 import BrandBanner from "./components/BrandBanner";
@@ -266,9 +267,7 @@ export default function SettingsModule({ onBack }: { onBack?: () => void }) {
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true}>
         {onBack && (
-          <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-            <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة</Text>
-          </Pressable>
+          <BackButton onPress={onBack} label="العودة" />
         )}
 
         <BrandBanner />

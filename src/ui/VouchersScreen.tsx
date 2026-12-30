@@ -1,4 +1,5 @@
 import { sendVoucherViaWhatsApp } from "../utils/quickStatement";
+import BackButton from "./components/BackButton";
 import { useEffect, useState, useMemo } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, Linking } from "react-native";
 import { Pressable } from "./components/AutoGradient";
@@ -361,6 +362,28 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
     setPreviewVoucher(null);
   };
 
+  const copyVoucherFrom = async (h: any) => {
+    setEditingId(null); setVType(h.voucher_type); setAmount(String(h.amount)); setDescription(h.description || ""); setPartyAmountStr(h.party_amount !== undefined && h.party_amount !== null ? String(h.party_amount) : ""); setPartyExchangeRateStr(h.party_exchange_rate !== undefined && h.party_exchange_rate !== null ? String(h.party_exchange_rate) : ""); setDateStr(toLocalDateStr());
+    setPartyType(h.party_type || "none");
+    if (h.party_id && h.party_type !== "none") {
+      let p = null;
+      if (h.party_type === "customer") p = customers.find((c:any) => c.id === h.party_id);
+      else if (h.party_type === "supplier") p = suppliers.find((s:any) => s.id === h.party_id);
+      else if (h.party_type === "account") p = accounts.find((a:any) => a.id === h.party_id);
+      setPartyRecord(p || null); setPartySearch(p ? p.name : "");
+    } else { setPartyRecord(null); setPartySearch(""); }
+    if (h.cashbox_id) { const cb = cashboxes.find((c:any) => c.id === h.cashbox_id); setCashbox(cb || null); setCashboxSearch(cb ? cb.name : ""); }
+    if (h.currency_code) {
+      const cur = currencies.find((c:any) => c.code === h.currency_code);
+      if (cur) setCurrency(cur);
+      if (h.party_type && h.party_type !== "none") {
+        const partyCur = currencies.find((c:any) => c.code === (h.party_currency_code || h.currency_code));
+        if (partyCur) setPartyCurrency(partyCur);
+      }
+    }
+    setPreviewVoucher(null);
+  };
+
   const cancelEdit = () => {
     setEditingId(null); setVType("receipt"); setAmount(""); setDescription(""); setDateStr(toLocalDateStr()); setPartyType("none"); setPartyRecord(null); setPartySearch(""); setCashbox(null); setCashboxSearch(""); setPartyAmountStr(""); setPartyCurrency(null); setPartyExchangeRateStr("");
   };
@@ -404,9 +427,7 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
     <KeyboardAvoidingView keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={true} contentContainerStyle={styles.scrollContent}>
 
-        <Pressable android_ripple={{ color: "rgba(0,0,0,0.1)" }} style={styles.back} onPress={onBack}>
-          <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى الوحدات المحاسبية</Text>
-        </Pressable>
+        <BackButton onPress={onBack} label="العودة إلى الوحدات المحاسبية" />
 
         <BrandBanner />
         <Text style={[styles.screenTitle, { color: colors.text }]}>السندات (قبض / دفع)</Text>
@@ -675,11 +696,11 @@ export default function VouchersScreen({ onBack, isActive = true }: { onBack: ()
                     </Pressable>
                     <Pressable
                       android_ripple={{ color: "rgba(148,163,184,0.18)", borderless: true }}
-                      accessibilityLabel="مشاركة PDF"
-                      onPress={() => printVoucher(h, "share")}
+                      accessibilityLabel="إضافة من هذا السند"
+                      onPress={() => copyVoucherFrom(h)}
                       style={({ pressed }) => [styles.actBtn, pressed && styles.actBtnPressed]}
                     >
-                      <MaterialCommunityIcons name="file-document-outline" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
+                      <MaterialCommunityIcons name="content-copy" size={19} color={colors.isDark ? "#94A3B8" : "#8A9BB0"} />
                     </Pressable>
                     
                 <Pressable

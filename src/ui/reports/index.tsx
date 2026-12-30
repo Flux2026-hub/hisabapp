@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BackButton from "../components/BackButton";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "../components/AutoGradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -109,9 +110,7 @@ export default function ReportsIndex({
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContainer}>
-      <Pressable onPress={onBack} style={styles.back}>
-        <Text style={[styles.backText, { color: colors.blue }]}>‹ العودة إلى المحاسبة</Text>
-      </Pressable>
+      <BackButton onPress={onBack} label="العودة إلى المحاسبة" />
       <Text style={[styles.screenTitle, { color: colors.text }]}>التقارير المحاسبية</Text>
       <Text style={[styles.hint, { color: colors.textMuted }]}>
         جميع التقارير تعمل محلياً وتدعم التصدير الموحد إلى PDF وExcel.
