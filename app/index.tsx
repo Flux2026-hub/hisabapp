@@ -869,33 +869,111 @@ export default function HomeScreen() {
                 <PromoCarousel />
               </View>
 
-              {/* 4. زرا الوصول السريع (المحاسبة يميناً + الإعدادات يساراً) بدون حد أبيض مع ظل خفيف فقط */}
-              <View style={styles.quickAccessRow}>
-                <Pressable
-                  style={[
-                    styles.quickTile,
-                    { backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE" },
-                  ]}
-                  onPress={() => go("accounting")}
-                >
-                  <MaterialCommunityIcons name="calculator-variant-outline" size={24} color="#F25C05" />
-                  <Text style={[styles.quickTileText, { color: valueColor }]}>المحاسبة</Text>
-                </Pressable>
+              {/* 4. اختصارات العمليات والتقارير اليومية السريعة (شبكة 2×2) */}
+              <View style={{ gap: 10 }}>
+                <View style={styles.quickAccessRow}>
+                  <Pressable
+                    style={[
+                      styles.quickTile,
+                      {
+                        backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE",
+                        paddingHorizontal: 10,
+                        paddingVertical: 14,
+                        gap: 8,
+                      },
+                    ]}
+                    onPress={() =>
+                      pushRoute({ tab: "accounting", mode: "salesInvoice", reportKey: "menu" })
+                    }
+                  >
+                    <MaterialCommunityIcons name="file-document-outline" size={22} color="#F25C05" />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={[styles.quickTileText, { color: valueColor, fontSize: 14, flexShrink: 1 }]}
+                    >
+                      فواتير المبيعات
+                    </Text>
+                  </Pressable>
 
-                <Pressable
-                  style={[
-                    styles.quickTile,
-                    { backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE" },
-                  ]}
-                  onPress={() => go("settings")}
-                >
-                  <MaterialCommunityIcons
-                    name="cog-outline"
-                    size={24}
-                    color={colors.isDark ? "#CBD5E1" : "#1F2937"}
-                  />
-                  <Text style={[styles.quickTileText, { color: valueColor }]}>الإعدادات</Text>
-                </Pressable>
+                  <Pressable
+                    style={[
+                      styles.quickTile,
+                      {
+                        backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE",
+                        paddingHorizontal: 10,
+                        paddingVertical: 14,
+                        gap: 8,
+                      },
+                    ]}
+                    onPress={() =>
+                      pushRoute({ tab: "accounting", mode: "voucher", reportKey: "menu" })
+                    }
+                  >
+                    <MaterialCommunityIcons name="cash-multiple" size={22} color="#0057D9" />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={[styles.quickTileText, { color: valueColor, fontSize: 14, flexShrink: 1 }]}
+                    >
+                      السندات
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.quickAccessRow}>
+                  <Pressable
+                    style={[
+                      styles.quickTile,
+                      {
+                        backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE",
+                        paddingHorizontal: 10,
+                        paddingVertical: 14,
+                        gap: 8,
+                      },
+                    ]}
+                    onPress={() =>
+                      pushRoute({ tab: "accounting", mode: "reports", reportKey: "customers" })
+                    }
+                  >
+                    <MaterialCommunityIcons name="account-multiple-outline" size={22} color="#0057D9" />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={[styles.quickTileText, { color: valueColor, fontSize: 14, flexShrink: 1 }]}
+                    >
+                      كشوفات العملاء
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={[
+                      styles.quickTile,
+                      {
+                        backgroundColor: colors.isDark ? "#1E293B" : "#E5E8EE",
+                        paddingHorizontal: 10,
+                        paddingVertical: 14,
+                        gap: 8,
+                      },
+                    ]}
+                    onPress={() =>
+                      pushRoute({ tab: "accounting", mode: "reports", reportKey: "cashboxes" })
+                    }
+                  >
+                    <MaterialCommunityIcons name="wallet-outline" size={22} color="#F25C05" />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={[styles.quickTileText, { color: valueColor, fontSize: 14, flexShrink: 1 }]}
+                    >
+                      حركة الصناديق
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           </View>
@@ -1186,7 +1264,8 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 18,
     textAlign: TEXT_RIGHT,
-    lineHeight: 26,
+    lineHeight: 36,
+    paddingBottom: 4,
   },
   compactHeaderOuter: {
     width: "100%",
